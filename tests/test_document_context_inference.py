@@ -74,3 +74,17 @@ def test_date_only_uncertainty_does_not_hide_exact_balance_difference(tmp_path):
     assert result.report.rows_uncertain == 2
     assert result.balance_check is not None
     assert result.balance_check.difference == Decimal("-0.50")
+
+
+def test_locale_proof_is_not_carried_between_documents(tmp_path):
+    first = tmp_path / "first_document.pdf"
+    second = tmp_path / "second_document.pdf"
+    make_statement(first, ["23/10/2026", "22/10/2026"], ["1,00 C", "1,00 D"])
+    make_statement(second, ["23/10/2026", "22/10/2026"], ["1.149 D", "2 C"])
+
+    first_result = extract_bank_statement(first)
+    second_result = extract_bank_statement(second)
+
+    assert first_result.report.rows_uncertain == 0
+    assert second_result.report.rows_uncertain == 1
+    assert second_result.transactions[0].amount is None
