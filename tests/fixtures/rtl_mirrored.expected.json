@@ -1,0 +1,73 @@
+{
+  "layout": "rtl",
+  "opening_balance": "10000.00",
+  "closing_balance": "11173.65",
+  "wrong_closing_difference": null,
+  "ambiguous_columns": false,
+  "transactions": [
+    {
+      "date": "2026-01-01",
+      "description": "إيداع نقدي",
+      "debit": null,
+      "credit": "1,250.50",
+      "amount": null,
+      "balance": "11,250.50"
+    },
+    {
+      "date": "2026-01-02",
+      "description": "تحويل وارد",
+      "debit": "125.25",
+      "credit": null,
+      "amount": null,
+      "balance": "11125.25"
+    },
+    {
+      "date": "2026-01-03",
+      "description": "إيداع نقدي",
+      "debit": "0.00",
+      "credit": "0.00",
+      "amount": null,
+      "balance": "11125.25"
+    },
+    {
+      "date": "2026-01-04",
+      "description": "تحويل وارد",
+      "debit": "42.10",
+      "credit": null,
+      "amount": null,
+      "balance": "11083.15"
+    },
+    {
+      "date": "2026-01-05",
+      "description": "إيداع نقدي",
+      "debit": null,
+      "credit": "87.35",
+      "amount": null,
+      "balance": "11170.50"
+    },
+    {
+      "date": "2026-01-06",
+      "description": "تحويل وارد",
+      "debit": "42.10",
+      "credit": null,
+      "amount": null,
+      "balance": "11128.40"
+    },
+    {
+      "date": "2026-01-07",
+      "description": "إيداع نقدي",
+      "debit": null,
+      "credit": "87.35",
+      "amount": null,
+      "balance": "11215.75"
+    },
+    {
+      "date": "2026-01-08",
+      "description": "تحويل وارد",
+      "debit": "42.10",
+      "credit": null,
+      "amount": null,
+      "balance": "11173.65"
+    }
+  ]
+}

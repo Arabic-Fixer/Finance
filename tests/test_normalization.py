@@ -1,0 +1,28 @@
+from decimal import Decimal
+
+import pytest
+
+from core.normalization import normalize_amount, normalize_date
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("1,234.50", Decimal("1234.50")),
+        ("١٬٢٣٤٫٥٠", Decimal("1234.50")),
+        ("−١٩٫٥٠", Decimal("-19.50")),
+    ],
+)
+def test_normalize_amount_preserves_value(source, expected):
+    assert normalize_amount(source) == expected
+
+
+def test_ambiguous_separator_is_reported_not_guessed():
+    result = normalize_amount("1.234")
+    assert result.value is None
+    assert result.uncertain is True
+    assert result.warning
+
+
+def test_normalize_iso_date():
+    assert normalize_date("٢٠٢٦-٠٨-٠٢").isoformat() == "2026-08-02"

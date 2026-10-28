@@ -1,0 +1,73 @@
+{
+  "layout": "signed",
+  "opening_balance": "10000.00",
+  "closing_balance": "11173.65",
+  "wrong_closing_difference": null,
+  "ambiguous_columns": false,
+  "transactions": [
+    {
+      "date": "٢٠٢٦−٠١−٠١",
+      "description": "سحب صراف ATM",
+      "debit": "٠٫٠٠",
+      "credit": "١٬٢٥٠٫٥٠",
+      "amount": "١٬٢٥٠٫٥٠",
+      "balance": "١١٬٢٥٠٫٥٠"
+    },
+    {
+      "date": "٢٠٢٦−٠١−٠٢",
+      "description": "سحب صراف ATM",
+      "debit": "١٢٥٫٢٥",
+      "credit": "٠٫٠٠",
+      "amount": "−١٢٥٫٢٥",
+      "balance": "١١١٢٥٫٢٥"
+    },
+    {
+      "date": "٢٠٢٦−٠١−٠٣",
+      "description": "سحب صراف ATM",
+      "debit": "٠٫٠٠",
+      "credit": "٠٫٠٠",
+      "amount": "٠٫٠٠",
+      "balance": "١١١٢٥٫٢٥"
+    },
+    {
+      "date": "٢٠٢٦−٠١−٠٤",
+      "description": "سحب صراف ATM",
+      "debit": "٤٢٫١٠",
+      "credit": "٠٫٠٠",
+      "amount": "−٤٢٫١٠",
+      "balance": "١١٠٨٣٫١٥"
+    },
+    {
+      "date": "٢٠٢٦−٠١−٠٥",
+      "description": "سحب صراف ATM",
+      "debit": "٠٫٠٠",
+      "credit": "٨٧٫٣٥",
+      "amount": "٨٧٫٣٥",
+      "balance": "١١١٧٠٫٥٠"
+    },
+    {
+      "date": "٢٠٢٦−٠١−٠٦",
+      "description": "سحب صراف ATM",
+      "debit": "٤٢٫١٠",
+      "credit": "٠٫٠٠",
+      "amount": "−٤٢٫١٠",
+      "balance": "١١١٢٨٫٤٠"
+    },
+    {
+      "date": "٢٠٢٦−٠١−٠٧",
+      "description": "سحب صراف ATM",
+      "debit": "٠٫٠٠",
+      "credit": "٨٧٫٣٥",
+      "amount": "٨٧٫٣٥",
+      "balance": "١١٢١٥٫٧٥"
+    },
+    {
+      "date": "٢٠٢٦−٠١−٠٨",
+      "description": "سحب صراف ATM",
+      "debit": "٤٢٫١٠",
+      "credit": "٠٫٠٠",
+      "amount": "−٤٢٫١٠",
+      "balance": "١١١٧٣٫٦٥"
+    }
+  ]
+}
