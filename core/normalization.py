@@ -38,7 +38,7 @@ def _uncertain_amount(source: str, reason: str) -> NormalizedAmount:
     return NormalizedAmount(
         value=None,
         uncertain=True,
-        warning=f"Ambiguous amount {source!r}: {reason}; value was not normalized.",
+        warning=f"Ambiguous amount: {reason}; value was not normalized.",
     )
 
 
@@ -167,13 +167,13 @@ def parse_ledger_amount(source: str, *, locale: str | None = None) -> LedgerAmou
     """Parse a signed European ledger amount with a trailing D/C marker."""
     match = re.fullmatch(r"\s*(.*?)\s*([dDcC])\s*", str(source))
     if not match or not match.group(1).strip():
-        return LedgerAmount(None, None, True, f"Uncertain ledger amount {source!r}: missing trailing D/C direction marker.")
+        return LedgerAmount(None, None, True, "Uncertain ledger amount: missing trailing D/C direction marker.")
     magnitude_text, direction = match.group(1).strip(), match.group(2).upper()
     parsed = normalize_amount(magnitude_text, locale=locale)
     if isinstance(parsed, NormalizedAmount):
         return LedgerAmount(None, direction, True, parsed.warning)
     if parsed < 0:
-        return LedgerAmount(None, direction, True, f"Uncertain ledger amount {source!r}: amount sign conflicts with D/C direction marker.")
+        return LedgerAmount(None, direction, True, "Uncertain ledger amount: amount sign conflicts with D/C direction marker.")
     signed = -parsed if direction == "D" else parsed
     return LedgerAmount(signed, direction, False, None)
 
@@ -208,23 +208,23 @@ def normalize_date(source: str, *, day_first: bool | None = None) -> date | Norm
         try:
             return date(*(int(part) for part in iso_match.groups()))
         except ValueError:
-            return NormalizedDate(None, True, f"Invalid calendar date {source!r}.")
+            return NormalizedDate(None, True, "Invalid calendar date.")
 
     dmy_match = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", value)
     if dmy_match:
         first, second, year = map(int, dmy_match.groups())
         if first <= 12 and second <= 12 and day_first is None:
-            return NormalizedDate(None, True, f"Ambiguous date {source!r}: day/month order is unclear.")
+            return NormalizedDate(None, True, "Ambiguous date: day/month order is unclear.")
         if day_first is True or (first > 12 and second <= 12):
             day, month = first, second
         elif day_first is False or (second > 12 and first <= 12):
             month, day = first, second
         else:
-            return NormalizedDate(None, True, f"Invalid or ambiguous date {source!r}.")
+            return NormalizedDate(None, True, "Invalid or ambiguous date.")
         try:
             return date(year, month, day)
         except ValueError:
-            return NormalizedDate(None, True, f"Invalid calendar date {source!r}.")
+            return NormalizedDate(None, True, "Invalid calendar date.")
 
     # Month names and other locale-specific forms are intentionally not guessed.
-    return NormalizedDate(None, True, f"Unrecognized or ambiguous date {source!r}; value was not normalized.")
+    return NormalizedDate(None, True, "Unrecognized or ambiguous date; value was not normalized.")

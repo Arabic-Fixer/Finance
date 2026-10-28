@@ -11,6 +11,7 @@ from decimal import Decimal
 import io
 from pathlib import Path
 import re
+import tempfile
 from collections import Counter
 
 import pdfplumber
@@ -21,7 +22,6 @@ from core.validation import MoneyAmount, validate_balance
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "tests" / "samples"
-OUTPUT = SAMPLES / "output"
 FIELDS = ("date", "description", "debit", "credit", "amount", "balance")
 
 
@@ -135,8 +135,8 @@ def uncertain_reason_counts(result) -> str:
     return ",".join(f"{reason}:{count}" for reason, count in sorted(counts.items())) or "none"
 
 
-def write_csv(path: Path, transactions) -> None:
-    out_path = OUTPUT / f"{path.stem}.csv"
+def write_csv(path: Path, transactions, output_dir: Path) -> None:
+    out_path = output_dir / f"{path.stem}.csv"
     with out_path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=FIELDS)
         writer.writeheader()
@@ -145,28 +145,27 @@ def write_csv(path: Path, transactions) -> None:
 
 
 def main() -> None:
-    OUTPUT.mkdir(parents=True, exist_ok=True)
     pdfs = sorted(path for path in SAMPLES.glob("*.pdf") if path.is_file())
     if not pdfs:
         return
     print("sample | status | rows extracted/flagged/uncertain | uncertain reasons | column order | sequence | forward-line check | balance difference | warning types")
-    for sample_number, path in enumerate(pdfs, start=1):
-        # Keep dependency diagnostics out of stdout/stderr; only the sanitized
-        # summary fields below are emitted. Extractor warnings remain classified.
-        with redirect_stderr(io.StringIO()):
-            result = extract_bank_statement(path)
-            columns = detected_column_order(path)
-        csv_path = OUTPUT / f"{path.stem}.csv"
-        if result.status == "accepted":
-            write_csv(path, result.transactions)
-        elif csv_path.exists():
-            csv_path.unlink()
-        counts = f"{result.report.rows_extracted} / {result.report.rows_flagged} / {result.report.rows_uncertain}"
-        print(
-            f"sample_{sample_number} | {result.status} | {counts} | {uncertain_reason_counts(result)} | {columns} | "
-            f"{sequence_summary(result)} | {forward_summary(result)} | "
-            f"{balance_summary(result)} | {warning_types(list(result.warnings))}"
-        )
+    # Content-bearing CSVs exist only inside this automatically deleted temp dir.
+    with tempfile.TemporaryDirectory(prefix="ai-privacy-check-samples-") as temporary_output:
+        output_dir = Path(temporary_output)
+        for sample_number, path in enumerate(pdfs, start=1):
+            # Keep dependency diagnostics out of stdout/stderr; only the sanitized
+            # summary fields below are emitted. Extractor warnings remain classified.
+            with redirect_stderr(io.StringIO()):
+                result = extract_bank_statement(path)
+                columns = detected_column_order(path)
+            if result.status == "accepted":
+                write_csv(path, result.transactions, output_dir)
+            counts = f"{result.report.rows_extracted} / {result.report.rows_flagged} / {result.report.rows_uncertain}"
+            print(
+                f"sample_{sample_number} | {result.status} | {counts} | {uncertain_reason_counts(result)} | {columns} | "
+                f"{sequence_summary(result)} | {forward_summary(result)} | "
+                f"{balance_summary(result)} | {warning_types(list(result.warnings))}"
+            )
 
 
 if __name__ == "__main__":

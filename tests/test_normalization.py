@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from core.normalization import normalize_amount, normalize_date
+from core.normalization import normalize_amount, normalize_date, parse_ledger_amount
 
 
 @pytest.mark.parametrize(
@@ -32,3 +32,27 @@ def test_normalize_iso_date():
 @pytest.mark.parametrize("separator", ["−", "–", "‒"])
 def test_unicode_minus_and_dash_date_separators_normalize_to_iso(separator):
     assert normalize_date(f"2026{separator}01{separator}01").isoformat() == "2026-01-01"
+
+
+def test_uncertain_amount_warning_does_not_echo_source_text():
+    source = "SYNTHETIC_PRIVATE_AMOUNT"
+    result = normalize_amount(source)
+
+    assert result.uncertain
+    assert source not in result.warning
+
+
+def test_uncertain_ledger_amount_warning_does_not_echo_source_text():
+    source = "SYNTHETIC_PRIVATE_LEDGER_VALUE"
+    result = parse_ledger_amount(source)
+
+    assert result.uncertain
+    assert source not in result.warning
+
+
+def test_uncertain_date_warning_does_not_echo_source_text():
+    source = "SYNTHETIC_PRIVATE_DATE"
+    result = normalize_date(source)
+
+    assert result.uncertain
+    assert source not in result.warning

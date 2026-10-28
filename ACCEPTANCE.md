@@ -1,0 +1,37 @@
+# Milestone 1 Acceptance
+
+## Verification
+
+Run the suite from the repository root with:
+
+```sh
+.venv/bin/python -m pytest -q
+```
+
+Verified during this closeout: **119 passed, 0 failed**.
+
+The sanitized real-sample checker completed successfully with extracted/flagged/uncertain counts of **138/0/0**, **101/0/0**, and **0/0/0** for its three inputs. It writes any content-bearing CSV only inside an automatically deleted system temporary directory. The sample files are not modified.
+
+## Document support
+
+- **Layout A — ledger:** supported when a recognizable transaction table can be mapped from its headers. It handles source sequence values, signed European amounts with trailing debit/credit markers, document-level locale/date inference, and order-independent balance checking.
+- **Layout B — statement:** supported when a recognizable date/description/amount table is found. Optional branch columns and signed amounts are supported. Yearless dates are resolved only when the statement period yields one valid date. Carried/brought-forward lines are excluded from transactions and compared.
+- **Layout C — unsupported documents:** documents without a repeated transaction-table structure are rejected with `unsupported_document_type`, zero transaction rows, and no partial output.
+- **Scanned PDFs:** image-only or negligible-text PDFs return `needs_ocr` with zero rows; OCR is not implemented. A document with usable text pages and an image-only page is marked `incomplete`, and its balance check is never presented as a pass.
+
+The extractor uses `pdfplumber` and requires a usable PDF text layer. It does not guarantee completeness. Header synonyms are configurable; previously recognized column mappings carry across headerless continuation pages. Ambiguous mappings and text order are surfaced for review. Date and numeric locale inference is per document and is not carried between documents. Unresolved yearless dates retain the original date value and are marked uncertain.
+
+## Reporting and financial integrity
+
+Extracted, flagged, and uncertain row counts are independent and may overlap. A row is flagged for ambiguous column mapping, uncertain transaction/value date, uncertain debit/credit/amount/running balance, or uncertain Arabic text order. Uncertainty counts apply to uncertain dates, monetary parsing, and text order; an ambiguous column map can be flagged without being uncertain. **Date-uncertain rows are both flagged and uncertain; this policy is pending product-owner approval.**
+
+Money parsing, normalization, and balance arithmetic use `Decimal`; ambiguous extracted monetary cells retain their source text in `Transaction.raw_amounts` while withholding an untrusted numeric value. Balance validation reports an exact difference when checkable and explains failures. A passing balance check does not prove that every transaction was extracted correctly.
+
+## Known limits and assumptions
+
+- Only digitally generated PDFs with usable text are supported; scanned-image OCR, CSV/Excel input, and exports beyond the current diagnostic tooling are outside this milestone.
+- Layout support is structural and header-driven, not a promise to support every bank, language variant, or PDF table design.
+- Yearless dates require a statement period that resolves the date uniquely. Otherwise the original yearless value is retained and flagged for review.
+- Locale conventions are inferred from the current document only. Ambiguous or malformed values are not silently guessed.
+- A balance equation can detect some extraction problems but cannot establish transaction completeness or correctness.
+- The precise product policy for which findings should be flagged versus uncertain remains subject to product-owner approval, as noted above.

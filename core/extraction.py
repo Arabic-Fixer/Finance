@@ -51,6 +51,7 @@ class Transaction:
     direction: str | None = None
     uncertainty_reasons: tuple[str, ...] = ()
     branch: str | None = None
+    raw_amounts: tuple[tuple[str, str], ...] = ()
 
     @property
     def reason(self) -> str:
@@ -273,6 +274,11 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     uncertainty_reasons.add("amount_locale")
                 transaction_number = _cell_text(cell_words.get("transaction_number", [])) or None
                 source_index = _cell_text(cell_words.get("source_index", [])) or None
+                raw_amounts = tuple(
+                    (field, source_value)
+                    for field in ("amount", "debit", "credit", "balance")
+                    if (source_value := _cell_text(cell_words.get(field, [])))
+                )
                 if source_word is not None:
                     source_index = source_word["text"]
 
@@ -289,6 +295,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     direction=direction,
                     uncertainty_reasons=tuple(sorted(uncertainty_reasons)),
                     branch=_cell_text(cell_words.get("branch", [])) or None,
+                    raw_amounts=raw_amounts,
                 )
                 uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain or text_order_uncertain
                 page_rows.append((transaction, ambiguous or date_uncertain or value_date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or text_order_uncertain, uncertain))

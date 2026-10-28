@@ -57,7 +57,7 @@ The specification's roadmap places the bilingual interface, upload workflow, API
 
 - Which Python version and dependency/environment manager should the project standardize on?
 - Which digitally generated bank-statement PDF layouts and geographic/bank formats must the first extractor support? The spec lists a representative test corpus but does not define a bank/layout coverage target.
-- How should the core distinguish a row that is flagged from one that is uncertain? Counts are separate and may overlap, but the spec does not define the precise criteria for either category.
+- How should the core distinguish a row that is flagged from one that is uncertain? Current behavior and the pending product-owner decision are documented in [ACCEPTANCE.md](ACCEPTANCE.md).
 - Which date and numeric locale interpretations should be considered supported in the first release, and what exact ambiguity policy should apply when formats are indistinguishable?
 - What currency conversion/rounding policy applies to balance validation when a statement mixes currencies or precision? The spec requires multiple-currency testing but does not define conversion or rounding behavior.
 - What is the expected public Python API and error behavior for unreadable, encrypted, malformed, or unsupported PDFs?
