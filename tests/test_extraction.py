@@ -38,7 +38,7 @@ def test_extracts_transactions_by_header_and_coordinate_mapping(name):
     assert result.report.rows_extracted == len(expected["transactions"])
     for actual, truth in zip(result.transactions, expected["transactions"]):
         # The contract is field-name based, independent of each PDF's column order.
-        assert actual.date == western_digits(truth["date"])
+        assert actual.date == truth["date"]
         assert unicodedata.normalize("NFKC", actual.description) == unicodedata.normalize("NFKC", truth["description"])
         for field in ("debit", "credit", "amount", "balance"):
             assert getattr(actual, field) == normalized_amount(truth[field])

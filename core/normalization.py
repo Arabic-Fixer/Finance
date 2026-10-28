@@ -121,6 +121,8 @@ def normalize_amount(source: str) -> Decimal | NormalizedAmount:
 def normalize_date(source: str) -> date | NormalizedDate:
     """Parse unambiguous ISO dates; surface ambiguous numeric dates for review."""
     value = str(source).strip().translate(_DIGITS)
+    for dash in ("−", "–", "‒", "—", "―", "﹘", "﹣", "－"):
+        value = value.replace(dash, "-")
     iso_match = re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", value)
     if iso_match:
         try:

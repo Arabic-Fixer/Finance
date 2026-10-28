@@ -6,7 +6,7 @@
   "ambiguous_columns": false,
   "transactions": [
     {
-      "date": "٢٠٢٦−٠١−٠١",
+      "date": "2026-01-01",
       "description": "سحب صراف ATM",
       "debit": "٠٫٠٠",
       "credit": "١٬٢٥٠٫٥٠",
@@ -14,7 +14,7 @@
       "balance": "١١٬٢٥٠٫٥٠"
     },
     {
-      "date": "٢٠٢٦−٠١−٠٢",
+      "date": "2026-01-02",
       "description": "سحب صراف ATM",
       "debit": "١٢٥٫٢٥",
       "credit": "٠٫٠٠",
@@ -22,7 +22,7 @@
       "balance": "١١١٢٥٫٢٥"
     },
     {
-      "date": "٢٠٢٦−٠١−٠٣",
+      "date": "2026-01-03",
       "description": "سحب صراف ATM",
       "debit": "٠٫٠٠",
       "credit": "٠٫٠٠",
@@ -30,7 +30,7 @@
       "balance": "١١١٢٥٫٢٥"
     },
     {
-      "date": "٢٠٢٦−٠١−٠٤",
+      "date": "2026-01-04",
       "description": "سحب صراف ATM",
       "debit": "٤٢٫١٠",
       "credit": "٠٫٠٠",
@@ -38,7 +38,7 @@
       "balance": "١١٠٨٣٫١٥"
     },
     {
-      "date": "٢٠٢٦−٠١−٠٥",
+      "date": "2026-01-05",
       "description": "سحب صراف ATM",
       "debit": "٠٫٠٠",
       "credit": "٨٧٫٣٥",
@@ -46,7 +46,7 @@
       "balance": "١١١٧٠٫٥٠"
     },
     {
-      "date": "٢٠٢٦−٠١−٠٦",
+      "date": "2026-01-06",
       "description": "سحب صراف ATM",
       "debit": "٤٢٫١٠",
       "credit": "٠٫٠٠",
@@ -54,7 +54,7 @@
       "balance": "١١١٢٨٫٤٠"
     },
     {
-      "date": "٢٠٢٦−٠١−٠٧",
+      "date": "2026-01-07",
       "description": "سحب صراف ATM",
       "debit": "٠٫٠٠",
       "credit": "٨٧٫٣٥",
@@ -62,7 +62,7 @@
       "balance": "١١٢١٥٫٧٥"
     },
     {
-      "date": "٢٠٢٦−٠١−٠٨",
+      "date": "2026-01-08",
       "description": "سحب صراف ATM",
       "debit": "٤٢٫١٠",
       "credit": "٠٫٠٠",

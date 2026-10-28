@@ -170,10 +170,11 @@ def draw_statement(case: dict[str, Any], font: str) -> None:
                     value = row["amount"]
                 if value is None:
                     value = ""
-                draw_cell(pdf, x, y, value, font)
                 if case.get("wrapped") and row_index == 3 and field == "description":
-                    y -= 10
-                    draw_cell(pdf, x + 8, y, "(continued) reference 12345", font, 8)
+                    draw_cell(pdf, x, y, "Monthly electricity bill with long", font)
+                    draw_cell(pdf, x + 8, y - 10, "reference 12345", font, 8)
+                    continue
+                draw_cell(pdf, x, y, value, font)
             y -= 22
         if case.get("repeat_headers") and page_index < page_count - 1:
             y -= 4
@@ -190,7 +191,10 @@ def draw_statement(case: dict[str, Any], font: str) -> None:
         "closing_balance": money_text(closing),
         "wrong_closing_difference": "-31.00" if case.get("wrong_closing") else None,
         "ambiguous_columns": case["layout"] == "ambiguous",
-        "transactions": rows,
+        "transactions": [
+            {**row, "date": f"2026-01-{index:02d}"}
+            for index, row in enumerate(rows, start=1)
+        ],
     }
     (ROOT / f"{case['name']}.expected.json").write_text(
         json.dumps(expected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

@@ -11,6 +11,7 @@ from core.normalization import normalize_amount, normalize_date
         ("1,234.50", Decimal("1234.50")),
         ("١٬٢٣٤٫٥٠", Decimal("1234.50")),
         ("−١٩٫٥٠", Decimal("-19.50")),
+        ("−1,250.50", Decimal("-1250.50")),
     ],
 )
 def test_normalize_amount_preserves_value(source, expected):
@@ -26,3 +27,8 @@ def test_ambiguous_separator_is_reported_not_guessed():
 
 def test_normalize_iso_date():
     assert normalize_date("٢٠٢٦-٠٨-٠٢").isoformat() == "2026-08-02"
+
+
+@pytest.mark.parametrize("separator", ["−", "–", "‒"])
+def test_unicode_minus_and_dash_date_separators_normalize_to_iso(separator):
+    assert normalize_date(f"2026{separator}01{separator}01").isoformat() == "2026-01-01"
