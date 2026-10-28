@@ -35,6 +35,7 @@ class Transaction:
     value_date: str | None = None
     transaction_number: str | None = None
     direction: str | None = None
+    uncertainty_reasons: tuple[str, ...] = ()
 
     @property
     def reason(self) -> str:
@@ -85,8 +86,6 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
     statuses: list[ReportRow] = []
     opening_balance: Decimal | None = None
     closing_balance: Decimal | None = None
-    active_columns: list[tuple[str, float]] | None = None
-    active_ambiguous = False
     try:
         document = pdfplumber.open(str(pdf_path))
     except Exception as exc:
@@ -94,6 +93,11 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
 
     with document:
         pages_with_words = 0
+        active_columns: list[tuple[str, float]] | None = None
+        active_ambiguous = False
+        page_rows_data: list[tuple[int, list[dict[str, Any]], list[list[dict[str, Any]]], list[tuple[str, float]], list[tuple[float, float, float]], bool, list[tuple[dict[str, Any], dict[str, Any] | None]], list[float]]] = []
+        document_date_values: list[str] = []
+        document_amount_values: list[str] = []
         for page_number, page in enumerate(document.pages, start=1):
             words = page.extract_words(x_tolerance=2, y_tolerance=3, keep_blank_chars=False, use_text_flow=False)
             if not words:
@@ -142,7 +146,21 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 continue
             anchors.sort(key=lambda pair: pair[0]["top"])
             row_edges = _row_y_edges([date_word for date_word, _source_word in anchors])
-            date_first = _infer_day_first([date_word["text"] for date_word, _source_word in anchors])
+            page_rows_data.append((page_number, words, lines, columns, bounds, ambiguous, anchors, row_edges))
+            document_date_values.extend(date_word["text"] for date_word, _source_word in anchors)
+            for index in range(len(anchors)):
+                top, bottom = row_edges[index], row_edges[index + 1]
+                amount_words = [
+                    word for word in words
+                    if top <= word["top"] < bottom
+                    and _field_for_x(word["x0"], columns, bounds) == "amount"
+                ]
+                if amount_words:
+                    document_amount_values.append(_cell_text(amount_words))
+
+        date_first = _infer_day_first(document_date_values)
+        amount_locale = _infer_amount_locale(document_amount_values)
+        for page_number, words, lines, columns, bounds, ambiguous, anchors, row_edges in page_rows_data:
             page_rows: list[tuple[Transaction, bool, bool]] = []
 
             for index, (date_word, source_word) in enumerate(anchors):
@@ -159,9 +177,16 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 if date_warning:
                     warnings.append(f"Page {page_number}: uncertain transaction date.")
                 description = _logical_cell_text(cell_words.get("description", []))
-                debit, debit_uncertain = _parse_optional_money(cell_words.get("debit", []), warnings, "debit")
-                credit, credit_uncertain = _parse_optional_money(cell_words.get("credit", []), warnings, "credit")
-                amount, direction, amount_uncertain = _parse_amount_cell(cell_words.get("amount", []), warnings)
+                uncertainty_reasons: set[str] = set()
+                if date_uncertain:
+                    uncertainty_reasons.add("date_format")
+                debit, debit_uncertain = _parse_optional_money(cell_words.get("debit", []), warnings, "debit", amount_locale)
+                credit, credit_uncertain = _parse_optional_money(cell_words.get("credit", []), warnings, "credit", amount_locale)
+                amount, direction, amount_uncertain, amount_reason = _parse_amount_cell(
+                    cell_words.get("amount", []), warnings, amount_locale
+                )
+                if debit_uncertain or credit_uncertain or amount_uncertain:
+                    uncertainty_reasons.add(amount_reason or "amount_locale")
                 if amount is not None and direction:
                     if direction == "D":
                         debit, credit = abs(amount), None
@@ -170,8 +195,12 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 elif amount is not None:
                     debit = abs(amount) if amount < 0 else Decimal("0")
                     credit = amount if amount > 0 else Decimal("0")
-                balance, balance_uncertain = _parse_optional_money(cell_words.get("balance", []), warnings, "running balance")
+                balance, balance_uncertain = _parse_optional_money(cell_words.get("balance", []), warnings, "running balance", amount_locale)
                 value_date, value_date_uncertain = _parse_optional_date(cell_words.get("value_date", []), date_first)
+                if value_date_uncertain:
+                    uncertainty_reasons.add("date_format")
+                if balance_uncertain:
+                    uncertainty_reasons.add("amount_locale")
                 transaction_number = _cell_text(cell_words.get("transaction_number", [])) or None
                 source_index = _cell_text(cell_words.get("source_index", [])) or None
                 if source_word is not None:
@@ -188,6 +217,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     value_date=value_date,
                     transaction_number=transaction_number,
                     direction=direction,
+                    uncertainty_reasons=tuple(sorted(uncertainty_reasons)),
                 )
                 uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain
                 page_rows.append((transaction, ambiguous or amount_uncertain, uncertain))
@@ -399,6 +429,15 @@ def _infer_day_first(values: Sequence[str]) -> bool | None:
     return observed.pop() if len(observed) == 1 else None
 
 
+def _infer_amount_locale(values: Sequence[str]) -> str | None:
+    """Infer a European decimal convention from document-wide comma decimals."""
+    for value in values:
+        without_direction = re.sub(r"\s*[dDcC]\s*$", "", value).strip()
+        if re.search(r",\d{2}$", without_direction):
+            return "european"
+    return None
+
+
 def _parse_date_word(text: str, *, day_first: bool | None = None) -> tuple[str, bool, str | None]:
     normalized = _normalize_dash_variants(text)
     normalized_digits = normalized.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
@@ -482,32 +521,33 @@ def _parse_balance(text: str, warnings: list[str], label: str) -> Decimal | None
     return parsed
 
 
-def _parse_optional_money(words, warnings, label):
+def _parse_optional_money(words, warnings, label, locale=None):
     if not words:
         return None, False
     text = _cell_text(words)
-    result = normalize_amount(text)
+    result = normalize_amount(text, locale=locale)
     if isinstance(result, NormalizedAmount):
         warnings.append(f"Uncertain {label} value.")
         return None, True
     return result, False
 
 
-def _parse_amount_cell(words, warnings):
+def _parse_amount_cell(words, warnings, locale=None):
     if not words:
-        return None, None, False
+        return None, None, False, None
     text = _cell_text(words)
     if re.search(r"[dDcC]\s*$", text):
-        parsed: LedgerAmount = parse_ledger_amount(text)
+        parsed: LedgerAmount = parse_ledger_amount(text, locale=locale)
         if parsed.uncertain:
             warnings.append("Ambiguous or uncertain ledger amount.")
-            return None, parsed.direction, True
-        return parsed.amount, parsed.direction, False
-    result = normalize_amount(text)
+            reason = "sign" if parsed.warning and "sign conflicts" in parsed.warning else "amount_locale"
+            return None, parsed.direction, True, reason
+        return parsed.amount, parsed.direction, False, None
+    result = normalize_amount(text, locale=locale)
     if isinstance(result, NormalizedAmount):
         warnings.append("Ambiguous or uncertain transaction amount.")
-        return None, None, True
-    return result, None, False
+        return None, None, True, "amount_locale"
+    return result, None, False, None
 
 
 def _parse_optional_date(words, day_first):
@@ -519,8 +559,18 @@ def _parse_optional_date(words, day_first):
 
 
 def _validate_extracted_balances(opening, closing, transactions, report):
-    if opening is None or closing is None or not transactions or report.rows_uncertain:
+    if opening is None or closing is None or not transactions:
         return None
+    affecting = sum(1 for row in transactions if "amount_locale" in row.uncertainty_reasons or "sign" in row.uncertainty_reasons)
     credits = [row.credit for row in transactions if row.credit is not None]
     debits = [row.debit for row in transactions if row.debit is not None]
-    return validate_balance(opening=opening, credits=credits, debits=debits, closing=closing)
+    checked = validate_balance(opening=opening, credits=credits, debits=debits, closing=closing)
+    explanation = checked.explanation
+    passed = checked.passed
+    if affecting:
+        passed = False
+        explanation = (
+            f"Balance check is inconclusive: {affecting} row(s) have amount or sign uncertainty. "
+            f"The exact difference from known values (reported minus expected) is {checked.difference}."
+        )
+    return BalanceValidation(passed, checked.expected_closing, checked.reported_closing, checked.difference, explanation, affecting)

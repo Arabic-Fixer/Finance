@@ -25,7 +25,7 @@ ROWS = [
     {"source_index": "2", "date_source": "22/10/2026", "date": "2026-10-22", "reason": "Synthetic receipt", "branch": "31", "value_date_source": "22/10/2026", "transaction_number": "TX90002", "amount_source": "200,00 C", "amount": "200.00", "direction": "C"},
     {"source_index": "3", "date_source": "21/10/2026", "date": "2026-10-21", "reason": "Repeated synthetic charge", "branch": "42", "value_date_source": "21/10/2026", "transaction_number": "TX90003", "amount_source": "12,34 D", "amount": "-12.34", "direction": "D"},
     {"source_index": "4", "date_source": "21/10/2026", "date": "2026-10-21", "reason": "Repeated synthetic charge", "branch": "42", "value_date_source": "21/10/2026", "transaction_number": "TX90003", "amount_source": "12,34 D", "amount": "-12.34", "direction": "D"},
-    {"source_index": "5", "date_source": "20/10/2026", "date": "2026-10-20", "reason": "Ambiguous synthetic amount", "branch": "42", "value_date_source": "20/10/2026", "transaction_number": "TX90005", "amount_source": "1.149 D", "amount": None, "truth_amount": "-1149.00", "direction": "D", "uncertain": True},
+    {"source_index": "5", "date_source": "20/10/2026", "date": "2026-10-20", "reason": "Synthetic thousands amount", "branch": "42", "value_date_source": "20/10/2026", "transaction_number": "TX90005", "amount_source": "1.149 D", "amount": "-1149.00", "direction": "D"},
     {"source_index": "6", "date_source": "19/10/2026", "date": "2026-10-19", "reason": "Synthetic service charge with a long reference number 123456", "branch": "42", "value_date_source": "19/10/2026", "transaction_number": "TX90006", "amount_source": "5,67 D", "amount": "-5.67", "direction": "D", "wrapped": True},
     {"source_index": "7", "date_source": "18/10/2026", "date": "2026-10-18", "reason": "Synthetic \u0391-key / A-key", "branch": "42", "value_date_source": "18/10/2026", "transaction_number": "TX90007", "amount_source": "10,00 C", "amount": "10.00", "direction": "C"},
     {"source_index": "9", "date_source": "17/10/2026", "date": "2026-10-17", "reason": "Synthetic debit after gap", "branch": "42", "value_date_source": "17/10/2026", "transaction_number": "TX90009", "amount_source": "7,00 D", "amount": "-7.00", "direction": "D"},
@@ -84,7 +84,7 @@ def main() -> None:
         "new_gross_balance": "948.65",
         "transactions": ROWS,
         "sequence_gaps": ["8"],
-        "ambiguous_source_index": "5",
+        "document_proven_thousands_source_index": "5",
         "duplicate_looking_source_indexes": ["3", "4"],
         "greek_latin_confusable_source_index": "7",
     }

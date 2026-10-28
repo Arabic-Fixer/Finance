@@ -11,6 +11,7 @@ from decimal import Decimal
 import io
 from pathlib import Path
 import re
+from collections import Counter
 
 import pdfplumber
 
@@ -88,13 +89,12 @@ def sequence_summary(result) -> str:
 
 
 def balance_summary(result) -> str:
-    if result.report.rows_uncertain:
-        return "uncertain"
     if result.balance_check is not None:
         difference = result.balance_check.difference
         if difference is None:
             return "not_checked"
-        return "pass; difference_zero" if result.balance_check.passed else "fail; difference_nonzero"
+        status = "pass" if result.balance_check.passed else "uncertain" if result.balance_check.rows_affecting else "fail"
+        return f"{status}; difference_{difference}; rows_affecting_{result.balance_check.rows_affecting}"
     if result.opening_balance is None or result.closing_balance is None:
         return "not_checked"
     if not result.transactions:
@@ -119,7 +119,21 @@ def balance_summary(result) -> str:
         return "not_checked"
     status = "pass" if checked.passed else "fail"
     difference = "zero" if checked.difference == 0 else "nonzero"
-    return f"{status}; difference_{difference}"
+    return f"{status}; difference_{checked.difference}; rows_affecting_0"
+
+
+def uncertain_reason_counts(result) -> str:
+    """Classify uncertain rows using field state only; never emit cell content."""
+    counts: Counter[str] = Counter()
+    for transaction in result.transactions:
+        reasons = set(getattr(transaction, "uncertainty_reasons", ()))
+        if not reasons and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(transaction.date)):
+            reasons.add("date_format")
+        if reasons:
+            counts.update(reasons)
+    if result.report.rows_uncertain and not counts:
+        counts["other"] = result.report.rows_uncertain
+    return ",".join(f"{reason}:{count}" for reason, count in sorted(counts.items())) or "none"
 
 
 def write_csv(path: Path, transactions) -> None:
@@ -136,7 +150,7 @@ def main() -> None:
     pdfs = sorted(path for path in SAMPLES.glob("*.pdf") if path.is_file())
     if not pdfs:
         return
-    print("sample | rows extracted/flagged/uncertain | column order | sequence | balance difference | warning types")
+    print("sample | rows extracted/flagged/uncertain | uncertain reasons | column order | sequence | balance difference | warning types")
     for sample_number, path in enumerate(pdfs, start=1):
         # Keep dependency diagnostics out of stdout/stderr; only the sanitized
         # summary fields below are emitted. Extractor warnings remain classified.
@@ -146,8 +160,9 @@ def main() -> None:
         write_csv(path, result.transactions)
         counts = f"{result.report.rows_extracted} / {result.report.rows_flagged} / {result.report.rows_uncertain}"
         print(
-            f"sample_{sample_number} | {counts} | {columns} | "
-            f"{sequence_summary(result)} | {balance_summary(result)} | {warning_types(list(result.warnings))}"
+            f"sample_{sample_number} | {counts} | {uncertain_reason_counts(result)} | {columns} | "
+            f"{sequence_summary(result)} | "
+            f"{balance_summary(result)} | {warning_types(list(result.warnings))}"
         )
 
 

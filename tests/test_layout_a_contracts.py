@@ -36,13 +36,12 @@ def test_layout_a_maps_direction_and_dates_from_header_columns():
     assert result.transactions[1].debit is None
 
 
-def test_ambiguous_european_amount_is_not_guessed_and_is_reported():
+def test_document_proven_european_locale_resolves_thousands_amount():
     result = extract_bank_statement(PDF_PATH)
     row = next(row for row in result.transactions if row.source_index == "5")
-    assert row.amount is None
-    assert result.report.rows_flagged >= 1
-    assert result.report.rows_uncertain >= 1
-    assert any("ambiguous" in warning.casefold() for warning in result.warnings)
+    assert row.amount == Decimal("-1149")
+    assert result.report.rows_flagged == 0
+    assert result.report.rows_uncertain == 0
 
 
 def test_source_sequence_reports_gap_and_duplicate_indexes():

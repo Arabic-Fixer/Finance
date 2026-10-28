@@ -17,6 +17,7 @@ class BalanceValidation:
     reported_closing: Decimal | None
     difference: Decimal | None
     explanation: str
+    rows_affecting: int = 0
 
 
 def validate_balance(

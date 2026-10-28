@@ -64,15 +64,13 @@
       "source_index": "5",
       "date_source": "20/10/2026",
       "date": "2026-10-20",
-      "reason": "Ambiguous synthetic amount",
+      "reason": "Synthetic thousands amount",
       "branch": "42",
       "value_date_source": "20/10/2026",
       "transaction_number": "TX90005",
       "amount_source": "1.149 D",
-      "amount": null,
-      "truth_amount": "-1149.00",
-      "direction": "D",
-      "uncertain": true
+      "amount": "-1149.00",
+      "direction": "D"
     },
     {
       "source_index": "6",
@@ -127,7 +125,7 @@
   "sequence_gaps": [
     "8"
   ],
-  "ambiguous_source_index": "5",
+  "document_proven_thousands_source_index": "5",
   "duplicate_looking_source_indexes": [
     "3",
     "4"

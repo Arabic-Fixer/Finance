@@ -42,7 +42,7 @@ def _uncertain_amount(source: str, reason: str) -> NormalizedAmount:
     )
 
 
-def normalize_amount(source: str) -> Decimal | NormalizedAmount:
+def normalize_amount(source: str, *, locale: str | None = None) -> Decimal | NormalizedAmount:
     """Return a Decimal when separators have an unambiguous interpretation.
 
     An ambiguous or malformed value returns a NormalizedAmount with no numeric
@@ -63,6 +63,9 @@ def normalize_amount(source: str) -> Decimal | NormalizedAmount:
     value = re.sub(r"[\s\u00a0\u202f$€£]+", "", value)
     if not re.fullmatch(r"[0-9.,٬٫]+", value):
         return _uncertain_amount(source, "unsupported characters or notation")
+
+    if locale == "european":
+        return _normalize_european_amount(source, value, sign, negative_parentheses)
 
     # Arabic separators have explicit meanings and do not need locale guessing.
     if _ARABIC_DECIMAL in value or _ARABIC_GROUP in value:
@@ -127,13 +130,46 @@ def normalize_amount(source: str) -> Decimal | NormalizedAmount:
         return _uncertain_amount(source, "invalid decimal amount")
 
 
-def parse_ledger_amount(source: str) -> LedgerAmount:
+def _normalize_european_amount(source: str, value: str, sign: str, negative_parentheses: bool) -> Decimal | NormalizedAmount:
+    """Parse under a document-proven comma-decimal, dot-grouping convention."""
+    if negative_parentheses and sign:
+        return _uncertain_amount(source, "multiple sign conventions")
+    if negative_parentheses:
+        sign = "-"
+    if "," in value:
+        if value.count(",") != 1:
+            return _uncertain_amount(source, "invalid European decimal separator")
+        integer, fractional = value.split(",")
+        if len(fractional) != 2 or not fractional.isdigit():
+            return _uncertain_amount(source, "European decimal amounts require two fractional digits")
+        if "." in integer:
+            groups = integer.split(".")
+            if not (1 <= len(groups[0]) <= 3 and all(len(group) == 3 for group in groups[1:])):
+                return _uncertain_amount(source, "invalid European thousands grouping")
+            integer = "".join(groups)
+        if not integer.isdigit():
+            return _uncertain_amount(source, "invalid European amount")
+        normalized = f"{integer}.{fractional}"
+    elif "." in value:
+        groups = value.split(".")
+        if not (1 <= len(groups[0]) <= 3 and all(len(group) == 3 for group in groups[1:])):
+            return _uncertain_amount(source, "invalid European thousands grouping")
+        normalized = "".join(groups)
+    else:
+        normalized = value
+    try:
+        return Decimal(sign + normalized)
+    except Exception:
+        return _uncertain_amount(source, "invalid European decimal amount")
+
+
+def parse_ledger_amount(source: str, *, locale: str | None = None) -> LedgerAmount:
     """Parse a signed European ledger amount with a trailing D/C marker."""
     match = re.fullmatch(r"\s*(.*?)\s*([dDcC])\s*", str(source))
     if not match or not match.group(1).strip():
         return LedgerAmount(None, None, True, f"Uncertain ledger amount {source!r}: missing trailing D/C direction marker.")
     magnitude_text, direction = match.group(1).strip(), match.group(2).upper()
-    parsed = normalize_amount(magnitude_text)
+    parsed = normalize_amount(magnitude_text, locale=locale)
     if isinstance(parsed, NormalizedAmount):
         return LedgerAmount(None, direction, True, parsed.warning)
     if parsed < 0:
