@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -36,6 +37,7 @@ class Transaction:
     transaction_number: str | None = None
     direction: str | None = None
     uncertainty_reasons: tuple[str, ...] = ()
+    branch: str | None = None
 
     @property
     def reason(self) -> str:
@@ -52,6 +54,16 @@ class SequenceCheck:
     @property
     def passed(self) -> bool:
         return not self.gaps and not self.duplicates and not self.invalid
+
+
+@dataclass(frozen=True)
+class ForwardLineCheck:
+    pairs_checked: int = 0
+    mismatches: int = 0
+
+    @property
+    def passed(self) -> bool:
+        return self.mismatches == 0
 
 
 def check_source_sequence(indexes: Sequence[str | int | None]) -> SequenceCheck:
@@ -78,6 +90,7 @@ class ExtractionResult:
     report: ProcessingReport
     sequence_check: SequenceCheck | None = None
     balance_check: BalanceValidation | None = None
+    forward_line_check: ForwardLineCheck | None = None
 
 
 def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
@@ -86,6 +99,11 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
     statuses: list[ReportRow] = []
     opening_balance: Decimal | None = None
     closing_balance: Decimal | None = None
+    carried_value: Decimal | None = None
+    pending_carried_value: Decimal | None = None
+    forward_pairs = 0
+    forward_mismatches = 0
+    statement_period: tuple[Any, Any] | None = None
     try:
         document = pdfplumber.open(str(pdf_path))
     except Exception as exc:
@@ -103,11 +121,30 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
             if not words:
                 continue
             pages_with_words += 1
+            if statement_period is None:
+                statement_period = _parse_statement_period(page.extract_text() or "")
             lines = _group_lines(words)
 
             for line in lines:
                 line_text = " ".join(word["text"] for word in sorted(line, key=lambda word: word["x0"])).casefold()
-                if _is_opening_balance_line(line_text):
+                if _is_carried_forward_line(line_text):
+                    value = _first_amount_word(line)
+                    carried_value = _parse_balance(value["text"], warnings, "carried-forward balance") if value else None
+                    if pending_carried_value is not None and carried_value is not None:
+                        forward_pairs += 1
+                        if pending_carried_value != carried_value:
+                            forward_mismatches += 1
+                    pending_carried_value = carried_value
+                elif _is_brought_forward_line(line_text):
+                    value = _first_amount_word(line)
+                    brought_value = _parse_balance(value["text"], warnings, "brought-forward balance") if value else None
+                    if pending_carried_value is not None and brought_value is not None:
+                        forward_pairs += 1
+                        if pending_carried_value != brought_value:
+                            forward_mismatches += 1
+                            warnings.append("Carried-forward and brought-forward balance values differ.")
+                        pending_carried_value = None
+                elif _is_opening_balance_line(line_text):
                     value = _first_amount_word(line)
                     if value:
                         opening_balance = _parse_balance(value["text"], warnings, "opening balance")
@@ -150,6 +187,13 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
             document_date_values.extend(date_word["text"] for date_word, _source_word in anchors)
             for index in range(len(anchors)):
                 top, bottom = row_edges[index], row_edges[index + 1]
+                value_date_words = [
+                    word for word in words
+                    if top <= word["top"] < bottom
+                    and _field_for_x(word["x0"], columns, bounds) == "value_date"
+                ]
+                if value_date_words:
+                    document_date_values.append(_cell_text(value_date_words))
                 amount_words = [
                     word for word in words
                     if top <= word["top"] < bottom
@@ -173,13 +217,15 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     if field:
                         cell_words.setdefault(field, []).append(word)
 
-                normalized_date, date_uncertain, date_warning = _parse_date_word(date_word["text"], day_first=date_first)
+                normalized_date, date_uncertain, date_warning = _parse_date_word(
+                    date_word["text"], day_first=date_first, statement_period=statement_period
+                )
                 if date_warning:
                     warnings.append(f"Page {page_number}: uncertain transaction date.")
                 description = _logical_cell_text(cell_words.get("description", []))
                 uncertainty_reasons: set[str] = set()
                 if date_uncertain:
-                    uncertainty_reasons.add("date_format")
+                    uncertainty_reasons.add(_date_reason(date_word["text"], date_warning))
                 debit, debit_uncertain = _parse_optional_money(cell_words.get("debit", []), warnings, "debit", amount_locale)
                 credit, credit_uncertain = _parse_optional_money(cell_words.get("credit", []), warnings, "credit", amount_locale)
                 amount, direction, amount_uncertain, amount_reason = _parse_amount_cell(
@@ -196,9 +242,11 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     debit = abs(amount) if amount < 0 else Decimal("0")
                     credit = amount if amount > 0 else Decimal("0")
                 balance, balance_uncertain = _parse_optional_money(cell_words.get("balance", []), warnings, "running balance", amount_locale)
-                value_date, value_date_uncertain = _parse_optional_date(cell_words.get("value_date", []), date_first)
+                value_date, value_date_uncertain = _parse_optional_date(
+                    cell_words.get("value_date", []), date_first, statement_period
+                )
                 if value_date_uncertain:
-                    uncertainty_reasons.add("date_format")
+                    uncertainty_reasons.add("year_uncertain" if _is_yearless_date(_cell_text(cell_words.get("value_date", []))) else "date_format")
                 if balance_uncertain:
                     uncertainty_reasons.add("amount_locale")
                 transaction_number = _cell_text(cell_words.get("transaction_number", [])) or None
@@ -218,6 +266,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     transaction_number=transaction_number,
                     direction=direction,
                     uncertainty_reasons=tuple(sorted(uncertainty_reasons)),
+                    branch=_cell_text(cell_words.get("branch", [])) or None,
                 )
                 uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain
                 page_rows.append((transaction, ambiguous or amount_uncertain, uncertain))
@@ -235,6 +284,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
     report = ProcessingReport(rows=statuses)
     sequence = check_source_sequence([row.source_index for row in transactions]) if any(row.source_index for row in transactions) else None
     balance_check = _validate_extracted_balances(opening_balance, closing_balance, transactions, report)
+    forward_check = ForwardLineCheck(forward_pairs, forward_mismatches)
     if balance_check is not None and not balance_check.passed:
         warnings.append("Balance check failed; the difference is available in the balance check result.")
     return ExtractionResult(
@@ -245,6 +295,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         report=report,
         sequence_check=sequence,
         balance_check=balance_check,
+        forward_line_check=forward_check,
     )
 
 
@@ -284,6 +335,8 @@ def _canonical_header(text: str) -> str | None:
         "withdrawal": "debit",
         "credit": "credit",
         "deposit": "credit",
+        "debit/credit": "amount",
+        "credit/debit": "amount",
         "amount": "amount",
         "debitcredit": "amount",
         "balance": "balance",
@@ -339,6 +392,9 @@ def _find_header(lines: Sequence[Sequence[dict[str, Any]]]):
         base_top = line[0]["top"]
         for nearby in lines:
             if nearby is line or abs(nearby[0]["top"] - base_top) > 18:
+                continue
+            nearby_text = " ".join(word["text"] for word in nearby).casefold()
+            if any(marker in nearby_text for marker in ("brought forward", "carried forward", "previous balance", "new balance", "opening balance", "closing balance")):
                 continue
             for field, center in _header_fields(nearby):
                 if field not in fields:
@@ -401,7 +457,7 @@ def _row_y_edges(anchor_words: Sequence[dict[str, Any]]) -> list[float]:
 
 def _looks_like_date(text: str) -> bool:
     value = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
-    return bool(re.fullmatch(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}", value))
+    return bool(re.fullmatch(r"(?:\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2}[-/.]\d{1,2})", value))
 
 
 def _looks_like_source_index(text: str) -> bool:
@@ -418,7 +474,7 @@ def _infer_day_first(values: Sequence[str]) -> bool | None:
     observed: set[bool] = set()
     for value in values:
         normalized = _normalize_dash_variants(value.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
-        match = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", normalized)
+        match = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](?:\d{2}|\d{4})", normalized)
         if not match:
             continue
         first, second = int(match.group(1)), int(match.group(2))
@@ -438,7 +494,86 @@ def _infer_amount_locale(values: Sequence[str]) -> str | None:
     return None
 
 
-def _parse_date_word(text: str, *, day_first: bool | None = None) -> tuple[str, bool, str | None]:
+def _is_yearless_date(text: str) -> bool:
+    normalized = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    return bool(re.fullmatch(r"\d{1,2}[/.-]\d{1,2}", normalized))
+
+
+def _date_reason(text: str, warning: str | None) -> str:
+    normalized = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    return "year_uncertain" if _is_yearless_date(text) or re.fullmatch(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2}", normalized) else "date_format"
+
+
+def _parse_statement_period(text: str):
+    date_pattern = re.compile(r"\d{1,2}[/.]\d{1,2}[/.]\d{4}")
+    for line in text.splitlines():
+        if "period" not in line.casefold():
+            continue
+        dates = date_pattern.findall(line)
+        if len(dates) < 2:
+            continue
+        start = normalize_date(dates[0], day_first=True)
+        end = normalize_date(dates[1], day_first=True)
+        if not isinstance(start, NormalizedDate) and not isinstance(end, NormalizedDate) and end >= start:
+            return start, end
+    return None
+
+
+def _resolve_yearless_date(text: str, period):
+    if period is None:
+        return None
+    normalized = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+    match = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})", _normalize_dash_variants(normalized))
+    if not match:
+        return None
+    day, month = map(int, match.groups())
+    start, end = period
+    candidates = []
+    for year in range(start.year, end.year + 1):
+        try:
+            candidate = date(year, month, day)
+        except ValueError:
+            continue
+        if start <= candidate <= end:
+            candidates.append(candidate)
+    if len(candidates) != 1:
+        return None
+    return candidates[0].isoformat()
+
+
+def _resolve_two_digit_year_date(text: str, period):
+    if period is None:
+        return None
+    normalized = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    match = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{2})", normalized)
+    if not match:
+        return None
+    day, month, year_suffix = map(int, match.groups())
+    start, end = period
+    candidates = []
+    for year in range(start.year, end.year + 1):
+        if year % 100 != year_suffix:
+            continue
+        try:
+            candidate = date(year, month, day)
+        except ValueError:
+            continue
+        if start <= candidate <= end:
+            candidates.append(candidate)
+    return candidates[0].isoformat() if len(candidates) == 1 else None
+
+
+def _parse_date_word(
+    text: str, *, day_first: bool | None = None, statement_period=None
+) -> tuple[str, bool, str | None]:
+    if _is_yearless_date(text):
+        resolved = _resolve_yearless_date(text, statement_period)
+        if resolved is None:
+            return text, True, "Statement period is missing or does not resolve this yearless date."
+        return resolved, False, None
+    two_digit_year = _resolve_two_digit_year_date(text, statement_period)
+    if two_digit_year is not None:
+        return two_digit_year, False, None
     normalized = _normalize_dash_variants(text)
     normalized_digits = normalized.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
     # Some PDF bidi encodings reverse the order of Arabic-Indic ISO date
@@ -506,11 +641,11 @@ def _first_amount_word(line):
 
 
 def _is_opening_balance_line(text: str) -> bool:
-    return "balance" in text and ("opening" in text or "previous" in text or "brought forward" in text)
+    return "balance" in text and ("opening" in text or "previous" in text)
 
 
 def _is_closing_balance_line(text: str) -> bool:
-    return "balance" in text and ("closing" in text or "new gross" in text or "carried forward" in text or "new balance" in text)
+    return "balance" in text and ("closing" in text or "new gross" in text or "new balance" in text)
 
 
 def _parse_balance(text: str, warnings: list[str], label: str) -> Decimal | None:
@@ -550,12 +685,20 @@ def _parse_amount_cell(words, warnings, locale=None):
     return result, None, False, None
 
 
-def _parse_optional_date(words, day_first):
+def _parse_optional_date(words, day_first, statement_period=None):
     if not words:
         return None, False
     value = _cell_text(words)
-    normalized, uncertain, _warning = _parse_date_word(value, day_first=day_first)
+    normalized, uncertain, _warning = _parse_date_word(value, day_first=day_first, statement_period=statement_period)
     return normalized, uncertain
+
+
+def _is_carried_forward_line(text: str) -> bool:
+    return "balance" in text and "carried forward" in text
+
+
+def _is_brought_forward_line(text: str) -> bool:
+    return "balance" in text and "brought forward" in text
 
 
 def _validate_extracted_balances(opening, closing, transactions, report):

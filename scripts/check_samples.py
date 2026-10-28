@@ -64,6 +64,8 @@ def warning_types(warnings: list[str]) -> str:
             found.add("unsupported_layout")
         elif "uncertain" in lower:
             found.add("uncertain_value")
+        elif "carried-forward" in lower or "brought-forward" in lower:
+            found.add("forward_balance_mismatch")
         elif "balance" in lower:
             found.add("balance_warning")
         else:
@@ -122,6 +124,13 @@ def balance_summary(result) -> str:
     return f"{status}; difference_{checked.difference}; rows_affecting_0"
 
 
+def forward_summary(result) -> str:
+    check = getattr(result, "forward_line_check", None)
+    if check is None or check.pairs_checked == 0:
+        return "not_checked"
+    return f"{'pass' if check.passed else 'mismatch'}; pairs_{check.pairs_checked}; mismatches_{check.mismatches}"
+
+
 def uncertain_reason_counts(result) -> str:
     """Classify uncertain rows using field state only; never emit cell content."""
     counts: Counter[str] = Counter()
@@ -150,7 +159,7 @@ def main() -> None:
     pdfs = sorted(path for path in SAMPLES.glob("*.pdf") if path.is_file())
     if not pdfs:
         return
-    print("sample | rows extracted/flagged/uncertain | uncertain reasons | column order | sequence | balance difference | warning types")
+    print("sample | rows extracted/flagged/uncertain | uncertain reasons | column order | sequence | forward-line check | balance difference | warning types")
     for sample_number, path in enumerate(pdfs, start=1):
         # Keep dependency diagnostics out of stdout/stderr; only the sanitized
         # summary fields below are emitted. Extractor warnings remain classified.
@@ -161,7 +170,7 @@ def main() -> None:
         counts = f"{result.report.rows_extracted} / {result.report.rows_flagged} / {result.report.rows_uncertain}"
         print(
             f"sample_{sample_number} | {counts} | {uncertain_reason_counts(result)} | {columns} | "
-            f"{sequence_summary(result)} | "
+            f"{sequence_summary(result)} | {forward_summary(result)} | "
             f"{balance_summary(result)} | {warning_types(list(result.warnings))}"
         )
 

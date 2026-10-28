@@ -1,0 +1,80 @@
+{
+  "layout": "B",
+  "statement_period": {
+    "start": "2025-12-15",
+    "end": "2026-01-15"
+  },
+  "opening_balance": "100.00",
+  "closing_balance": "110.00",
+  "forward_pairs": [
+    {
+      "carried": "110.00",
+      "brought": "110.00",
+      "matches": true
+    }
+  ],
+  "transactions": [
+    {
+      "date_source": "29/12",
+      "date": "2025-12-29",
+      "description": "Synthetic opening week payment",
+      "branch": "014",
+      "amount_source": "-10,00",
+      "amount": "-10.00",
+      "value_date_source": "29/12",
+      "value_date": "2025-12-29"
+    },
+    {
+      "date_source": "30/12",
+      "date": "2025-12-30",
+      "description": "Synthetic wrapped service charge continued reference",
+      "branch": null,
+      "amount_source": "20,00",
+      "amount": "20.00",
+      "value_date_source": "30/12",
+      "value_date": "2025-12-30",
+      "wrapped": true
+    },
+    {
+      "date_source": "31/12",
+      "date": "2025-12-31",
+      "description": "Synthetic ambiguous amount row",
+      "branch": "021",
+      "amount_source": "1.14",
+      "amount": null,
+      "value_date_source": "31/12",
+      "value_date": "2025-12-31",
+      "uncertain": true
+    },
+    {
+      "date_source": "02/01",
+      "date": "2026-01-02",
+      "description": "Synthetic January debit",
+      "branch": null,
+      "amount_source": "-3,00",
+      "amount": "-3.00",
+      "value_date_source": "02/01",
+      "value_date": "2026-01-02"
+    },
+    {
+      "date_source": "03/01",
+      "date": "2026-01-03",
+      "description": "Synthetic January credit",
+      "branch": "021",
+      "amount_source": "5,00",
+      "amount": "5.00",
+      "value_date_source": "03/01",
+      "value_date": "2026-01-03"
+    },
+    {
+      "date_source": "05/01",
+      "date": "2026-01-05",
+      "description": "Synthetic final debit",
+      "branch": "014",
+      "amount_source": "-2,00",
+      "amount": "-2.00",
+      "value_date_source": "05/01",
+      "value_date": "2026-01-05"
+    }
+  ]
+}
