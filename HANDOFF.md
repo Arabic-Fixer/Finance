@@ -11,9 +11,9 @@ Read [`AGENTS.md`](AGENTS.md), [`SPEC.md`](SPEC.md), [`BUILD_PLAN.md`](BUILD_PLA
 ## Last verified
 
 - Date: 2026-10-28.
-- Code `HEAD` verified: `0fe7c9a174fdc4b285792f1b5e89050e253c8b03`.
+- Code `HEAD` verified: `d46ebae4dd99b4c1d6317dea42b34806f7b470f8`.
 - Full suite at clean `HEAD`: **145 passed, 0 failed** with `.venv/bin/python -m pytest -q`.
-- Sanitized sample check at clean `HEAD`: `.venv/bin/python scripts/check_samples.py` reported `138/0/0`, `101/1/0`, `0/0/0` (extracted/flagged/uncertain).
+- Sanitized sample check at clean `HEAD`: `.venv/bin/python scripts/check_samples.py` with `PYTHONPATH` set to the worktree root reported `138/0/0`, `101/0/0`, `0/0/0` (extracted/flagged/uncertain).
 - The clean worktree used for verification was removed. The current checkout has uncommitted changes; see **In flight**.
 - Not verified: behavior after the trailing-text design is implemented.
 
