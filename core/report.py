@@ -1,4 +1,4 @@
-"""Processing report types. Implementation intentionally pending approval."""
+"""Processing report types with independent, potentially overlapping counts."""
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -15,12 +15,12 @@ class ProcessingReport:
 
     @property
     def rows_extracted(self) -> int:
-        raise NotImplementedError
+        return len(self.rows)
 
     @property
     def rows_flagged(self) -> int:
-        raise NotImplementedError
+        return sum(1 for row in self.rows if row.flagged)
 
     @property
     def rows_uncertain(self) -> int:
-        raise NotImplementedError
+        return sum(1 for row in self.rows if row.uncertain)
