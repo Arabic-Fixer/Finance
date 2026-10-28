@@ -23,7 +23,7 @@ The extractor uses `pdfplumber` and requires a usable PDF text layer. It does no
 
 ## Reporting and financial integrity
 
-Extracted, flagged, and uncertain row counts are independent and may overlap. A row is flagged for ambiguous column mapping, uncertain transaction/value date, uncertain debit/credit/amount/running balance, or uncertain Arabic text order. Uncertainty counts apply to uncertain dates, monetary parsing, and text order; an ambiguous column map can be flagged without being uncertain. **Date-uncertain rows are both flagged and uncertain; this policy is pending product-owner approval.**
+Extracted, flagged, and uncertain row counts are independent and may overlap. A row is flagged for ambiguous column mapping, uncertain transaction/value date, uncertain debit/credit/amount/running balance, or uncertain Arabic text order. Uncertainty counts apply to uncertain dates, monetary parsing, and text order; an ambiguous column map can be flagged without being uncertain. **Date-uncertain rows are both flagged and uncertain; this policy was approved by the product owner on 2026-10-28.**
 
 Money parsing, normalization, and balance arithmetic use `Decimal`; ambiguous extracted monetary cells retain their source text in `Transaction.raw_amounts` while withholding an untrusted numeric value. Balance validation reports an exact difference when checkable and explains failures. A passing balance check does not prove that every transaction was extracted correctly.
 
