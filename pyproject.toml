@@ -24,7 +24,7 @@ python_files = ["test_*.py"]
 addopts = "-ra"
 
 [tool.setuptools]
-packages = ["core"]
+packages = ["core", "core.masking"]
 
 [tool.setuptools.package-data]
 core = ["config/*.json"]
