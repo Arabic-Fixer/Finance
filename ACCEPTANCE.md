@@ -8,7 +8,7 @@ Run the suite from the repository root with:
 .venv/bin/python -m pytest -q
 ```
 
-Verified during this closeout: **119 passed, 0 failed**.
+Verified during this closeout: **145 passed, 0 failed**.
 
 Run tests with `.venv/bin/python -m pytest` (or `.venv/bin/python -m pytest -q` for quiet output), not system `python3`.
 
@@ -38,7 +38,9 @@ Money parsing, normalization, and balance arithmetic use `Decimal`; ambiguous ex
 - Yearless dates require a statement period that resolves the date uniquely. Otherwise the original yearless value is retained and flagged for review.
 - Locale conventions are inferred from the current document only. Ambiguous or malformed values are not silently guessed.
 - A balance equation can detect some extraction problems but cannot establish transaction completeness or correctness.
-- Numeric page footers and recognized continuation labels are excluded from transaction cells. Other decorative labels may require new synthetic regression coverage.
-- Long final wrapped descriptions extend to the last detected description line. Layouts with overlapping columns, rotated tables, or multiple side-by-side tables are not fully supported; shifted headerless maps and rotated tables are rejected, while an ambiguous side-by-side mapping may emit rows only with all emitted rows flagged and a warning.
+- An unrecognized numeric value on an unanchored line inside a financial cell is withheld from monetary parsing and balance arithmetic, retained in `raw_amounts`, and its row is flagged and uncertain.
+- Detached trailing text below the final row is excluded from the description and reported with a content-free `unattached_text_lines:<count>` warning. It does not create a transaction.
+- Trailing text aligned with the body-description start and within 1.5 times the median table line spacing is appended to the final description and flagged with reason `trailing_text`; the row is not uncertain. This geometry cannot distinguish an aligned disclaimer from a legitimate wrapped description, so both are flagged and retained for review.
+- Layouts with overlapping columns, rotated tables, or multiple side-by-side tables are not fully supported; shifted headerless maps and rotated tables are rejected, while an ambiguous side-by-side mapping may emit rows only with all emitted rows flagged and a warning.
 - A row with duplicate debit-mapped headers and no credit header is surfaced as an ambiguous column mapping and all emitted rows are flagged for review.
 - The flagged-versus-uncertain policy is documented above; flagged and uncertain counts remain separate and may overlap.

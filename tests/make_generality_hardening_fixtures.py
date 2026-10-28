@@ -97,6 +97,11 @@ def draw_standard(
     decorations: bool = False,
     long_final: bool = True,
     short_final_description: str | None = None,
+    numeric_footer_first: bool = False,
+    final_note: str | None = None,
+    final_note_offset: float = 0,
+    final_note_gap: float = 12,
+    statement_balances: bool = False,
 ) -> list[dict]:
     path = ROOT / f"{name}.pdf"
     pdf = canvas.Canvas(str(path), pagesize=A4)
@@ -109,6 +114,10 @@ def draw_standard(
         page_rows = fixture_rows[start:start + per_page]
         shift = shifted_page_two if page_index == 1 else 0
         columns = {key: value + shift for key, value in columns_for(margin, column_gap).items()}
+        if statement_balances and page_index == 0:
+            pdf.setFont("Helvetica", 8)
+            pdf.drawString(margin, PAGE_HEIGHT - 30, "Previous Balance 1000.00")
+            pdf.drawString(margin, PAGE_HEIGHT - 44, "New Balance 1160.00")
         y = PAGE_HEIGHT - margin - 52
         if not (headerless_page_two and page_index == 1):
             draw_headers(pdf, columns, y, font_size)
@@ -123,6 +132,10 @@ def draw_standard(
                 line_spacing,
                 long_wrap=long_final and row["date"] == BASE_ROWS[-1]["date"],
             )
+            if numeric_footer_first and page_index == 0 and row_index == 0:
+                pdf.drawString(columns["debit"], y - 8, "17")
+            if final_note and page_index == pages - 1 and row_index == len(page_rows) - 1:
+                pdf.drawString(columns["description"] + final_note_offset, y - final_note_gap, final_note)
             if decorations and row_index == len(page_rows) - 1:
                 footer_y = y - 11
                 pdf.setFont("Helvetica", max(6, font_size - 2))
@@ -222,6 +235,22 @@ def main() -> None:
         "numeric_footers_alternate_continuations": draw_standard(
             "numeric_footers_alternate_continuations", pages=2, decorations=True,
             long_final=False, short_final_description="Final debit entry",
+        ),
+        "unrecognized_numeric_footer": draw_standard(
+            "unrecognized_numeric_footer", long_final=False,
+            short_final_description="Final debit entry", numeric_footer_first=True,
+            statement_balances=True,
+        ),
+        "final_row_disclaimer": draw_standard(
+            "final_row_disclaimer", long_final=False,
+            short_final_description="Final debit entry",
+            final_note="Synthetic accounting notice",
+        ),
+        "detached_final_text": draw_standard(
+            "detached_final_text", long_final=False,
+            short_final_description="Final debit entry",
+            final_note="Synthetic accounting notice",
+            final_note_offset=14, final_note_gap=50,
         ),
         "long_final_compact": draw_standard(
             "long_final_compact", font_size=7, margin=28, row_spacing=19, column_gap=3, line_spacing=9

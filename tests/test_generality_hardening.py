@@ -60,6 +60,9 @@ def assert_correct_or_explicit_review(result, expected):
     "numeric_footers_alternate_continuations",
     "long_final_compact",
     "long_final_large_spacing",
+    "unrecognized_numeric_footer",
+    "final_row_disclaimer",
+    "detached_final_text",
     "headerless_shifted_columns",
     "rotated_table",
     "side_by_side_tables",
@@ -72,9 +75,13 @@ def test_synthetic_layout_is_correct_or_explicitly_reviewed(name):
         "numeric_footers_alternate_continuations",
         "long_final_compact",
         "long_final_large_spacing",
+        "unrecognized_numeric_footer",
     }:
         assert result.status == "accepted"
         assert values_match(result.transactions, expected["transactions"])
+        if name in {"long_final_compact", "long_final_large_spacing"}:
+            assert result.report.rows[-1].flagged
+            assert not result.report.rows[-1].uncertain
     elif name == "rotated_table":
         assert result.status == "unsupported_document_type"
         assert result.transactions == []
@@ -91,3 +98,38 @@ def test_duplicate_debit_headers_are_flagged_instead_of_assumed_separate_columns
     if result.transactions:
         assert result.report.rows_flagged == len(result.transactions)
         assert any("ambiguous" in warning.casefold() for warning in result.warnings)
+
+
+def test_unrecognized_numeric_footer_is_withheld_and_uncertain():
+    result = extract_bank_statement(FIXTURES / "unrecognized_numeric_footer.pdf")
+    row = result.transactions[0]
+
+    assert row.debit is None
+    assert row.credit == Decimal("125.00")
+    assert ("debit", "17") in row.raw_amounts
+    assert result.report.rows[0].flagged
+    assert result.report.rows[0].uncertain
+    assert "unanchored_numeric_cell" in row.uncertainty_reasons
+    assert result.balance_check is not None
+    assert result.balance_check.rows_affecting == 1
+
+
+def test_trailing_final_row_text_is_visible_and_flagged():
+    expected = load_expected("final_row_disclaimer")
+    result = extract_bank_statement(FIXTURES / "final_row_disclaimer.pdf")
+    row = result.transactions[-1]
+
+    assert len(row.description) > len(expected["transactions"][-1]["description"])
+    assert result.report.rows[-1].flagged
+    assert not result.report.rows[-1].uncertain
+    assert "trailing_text" in row.uncertainty_reasons
+
+
+def test_detached_final_text_is_excluded_and_counted_without_cell_content():
+    expected = load_expected("detached_final_text")
+    result = extract_bank_statement(FIXTURES / "detached_final_text.pdf")
+
+    assert result.status == "accepted"
+    assert values_match(result.transactions, expected["transactions"])
+    assert not result.report.rows[-1].flagged
+    assert any("unattached_text_lines:1" in warning for warning in result.warnings)
