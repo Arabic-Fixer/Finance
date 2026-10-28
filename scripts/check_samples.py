@@ -60,6 +60,8 @@ def warning_types(warnings: list[str]) -> str:
             found.add("image_only_pdf")
         elif "malformed" in lower or "unreadable" in lower:
             found.add("malformed_pdf")
+        elif "unsupported document type" in lower:
+            found.add("unsupported_document_type")
         elif "header" in lower or "transaction rows" in lower:
             found.add("unsupported_layout")
         elif "uncertain" in lower:
@@ -159,17 +161,21 @@ def main() -> None:
     pdfs = sorted(path for path in SAMPLES.glob("*.pdf") if path.is_file())
     if not pdfs:
         return
-    print("sample | rows extracted/flagged/uncertain | uncertain reasons | column order | sequence | forward-line check | balance difference | warning types")
+    print("sample | status | rows extracted/flagged/uncertain | uncertain reasons | column order | sequence | forward-line check | balance difference | warning types")
     for sample_number, path in enumerate(pdfs, start=1):
         # Keep dependency diagnostics out of stdout/stderr; only the sanitized
         # summary fields below are emitted. Extractor warnings remain classified.
         with redirect_stderr(io.StringIO()):
             result = extract_bank_statement(path)
             columns = detected_column_order(path)
-        write_csv(path, result.transactions)
+        csv_path = OUTPUT / f"{path.stem}.csv"
+        if result.status == "accepted":
+            write_csv(path, result.transactions)
+        elif csv_path.exists():
+            csv_path.unlink()
         counts = f"{result.report.rows_extracted} / {result.report.rows_flagged} / {result.report.rows_uncertain}"
         print(
-            f"sample_{sample_number} | {counts} | {uncertain_reason_counts(result)} | {columns} | "
+            f"sample_{sample_number} | {result.status} | {counts} | {uncertain_reason_counts(result)} | {columns} | "
             f"{sequence_summary(result)} | {forward_summary(result)} | "
             f"{balance_summary(result)} | {warning_types(list(result.warnings))}"
         )

@@ -23,6 +23,8 @@ from core.normalization import (
 from core.report import ProcessingReport, ReportRow
 from core.validation import BalanceValidation, validate_balance
 
+MIN_STATEMENT_ROWS = 3
+
 
 @dataclass(frozen=True)
 class Transaction:
@@ -91,6 +93,7 @@ class ExtractionResult:
     sequence_check: SequenceCheck | None = None
     balance_check: BalanceValidation | None = None
     forward_line_check: ForwardLineCheck | None = None
+    status: str = "accepted"
 
 
 def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
@@ -104,6 +107,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
     forward_pairs = 0
     forward_mismatches = 0
     statement_period: tuple[Any, Any] | None = None
+    structure_rows_with_amount: int = 0
     try:
         document = pdfplumber.open(str(pdf_path))
     except Exception as exc:
@@ -197,10 +201,12 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 amount_words = [
                     word for word in words
                     if top <= word["top"] < bottom
-                    and _field_for_x(word["x0"], columns, bounds) == "amount"
+                    and _field_for_x(word["x0"], columns, bounds) in {"amount", "debit", "credit"}
                 ]
                 if amount_words:
-                    document_amount_values.append(_cell_text(amount_words))
+                    structure_rows_with_amount += 1
+                    if any(_field_for_x(word["x0"], columns, bounds) == "amount" for word in amount_words):
+                        document_amount_values.append(_cell_text(amount_words))
 
         date_first = _infer_day_first(document_date_values)
         amount_locale = _infer_amount_locale(document_amount_values)
@@ -278,6 +284,19 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         if pages_with_words == 0:
             warnings.append("Image-only PDF detected; scanned documents are not supported and were rejected.")
 
+    if structure_rows_with_amount < MIN_STATEMENT_ROWS:
+        warnings.append(
+            "Unsupported document type: no repeated transaction table with date and amount columns was detected."
+        )
+        return ExtractionResult(
+            transactions=[],
+            warnings=warnings,
+            opening_balance=None,
+            closing_balance=None,
+            report=ProcessingReport(rows=[]),
+            status="unsupported_document_type",
+        )
+
     if not transactions and pages_with_words and not any("ambiguous" in warning.casefold() for warning in warnings):
         warnings.append("No transaction rows could be extracted from this PDF.")
 
@@ -296,11 +315,15 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         sequence_check=sequence,
         balance_check=balance_check,
         forward_line_check=forward_check,
+        status="accepted",
     )
 
 
 def _empty_result(warnings: list[str]) -> ExtractionResult:
-    return ExtractionResult([], warnings, None, None, ProcessingReport(rows=[]))
+    warnings.append("Unsupported document type: no readable transaction table was available.")
+    return ExtractionResult(
+        [], warnings, None, None, ProcessingReport(rows=[]), status="unsupported_document_type"
+    )
 
 
 def _group_lines(words: Sequence[dict[str, Any]], tolerance: float = 3.0) -> list[list[dict[str, Any]]]:

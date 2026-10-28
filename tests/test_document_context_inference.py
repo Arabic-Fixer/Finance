@@ -33,21 +33,21 @@ def make_statement(path, dates, amounts, closing="100.00"):
 
 def test_document_day_greater_than_twelve_proves_day_first(tmp_path):
     path = tmp_path / "date_proven.pdf"
-    make_statement(path, ["23/10/2026", "2/10/2026"], ["1,00 C", "1,00 D"])
+    make_statement(path, ["23/10/2026", "2/10/2026", "1/10/2026"], ["1,00 C", "1,00 D", "0,00 C"])
 
     result = extract_bank_statement(path)
 
     assert result.report.rows_uncertain == 0
-    assert [row.date for row in result.transactions] == ["2026-10-23", "2026-10-02"]
+    assert [row.date for row in result.transactions] == ["2026-10-23", "2026-10-02", "2026-10-01"]
 
 
 def test_all_ambiguous_document_dates_are_flagged_but_balance_still_runs(tmp_path):
     path = tmp_path / "dates_ambiguous.pdf"
-    make_statement(path, ["2/3/2026", "3/4/2026"], ["2,00 C", "1,00 D"], closing="101,00")
+    make_statement(path, ["2/3/2026", "3/4/2026", "4/5/2026"], ["2,00 C", "1,00 D", "0,00 C"], closing="101,00")
 
     result = extract_bank_statement(path)
 
-    assert result.report.rows_uncertain == 2
+    assert result.report.rows_uncertain == 3
     assert result.balance_check is not None
     assert result.balance_check.difference == Decimal("0.00")
 
@@ -67,11 +67,11 @@ def test_document_locale_proof_flags_only_unparseable_amount(tmp_path):
 
 def test_date_only_uncertainty_does_not_hide_exact_balance_difference(tmp_path):
     path = tmp_path / "date_only_uncertain.pdf"
-    make_statement(path, ["2/3/2026", "3/4/2026"], ["2,00 C", "1,00 D"], closing="100,50")
+    make_statement(path, ["2/3/2026", "3/4/2026", "4/5/2026"], ["2,00 C", "1,00 D", "0,00 C"], closing="100,50")
 
     result = extract_bank_statement(path)
 
-    assert result.report.rows_uncertain == 2
+    assert result.report.rows_uncertain == 3
     assert result.balance_check is not None
     assert result.balance_check.difference == Decimal("-0.50")
 
@@ -79,8 +79,8 @@ def test_date_only_uncertainty_does_not_hide_exact_balance_difference(tmp_path):
 def test_locale_proof_is_not_carried_between_documents(tmp_path):
     first = tmp_path / "first_document.pdf"
     second = tmp_path / "second_document.pdf"
-    make_statement(first, ["23/10/2026", "22/10/2026"], ["1,00 C", "1,00 D"])
-    make_statement(second, ["23/10/2026", "22/10/2026"], ["1.149 D", "2 C"])
+    make_statement(first, ["23/10/2026", "22/10/2026", "21/10/2026"], ["1,00 C", "1,00 D", "0,00 C"])
+    make_statement(second, ["23/10/2026", "22/10/2026", "21/10/2026"], ["1.149 D", "2 C", "0 C"])
 
     first_result = extract_bank_statement(first)
     second_result = extract_bank_statement(second)

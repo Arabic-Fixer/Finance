@@ -67,10 +67,13 @@ def test_missing_period_marks_year_uncertain_but_keeps_balance_check(tmp_path):
         pdf.setFont("Helvetica", 8)
         pdf.drawString(x, y, label)
     y -= 24
-    for text, x in [("02/01", 28), ("Synthetic row", 100), ("-1,00", 405), ("02/01", 500)]:
-        pdf.setFont("Helvetica", 8)
-        pdf.drawString(x, y, text)
-    pdf.drawString(28, y - 28, "New Balance EUR 99,00")
+    rows = [("02/01", "Synthetic row one", "-1,00"), ("03/01", "Synthetic row two", "0,00"), ("04/01", "Synthetic row three", "0,00")]
+    for row_index, (date_text, description, amount) in enumerate(rows):
+        row_y = y - row_index * 22
+        for text, x in [(date_text, 28), (description, 100), (amount, 405), (date_text, 500)]:
+            pdf.setFont("Helvetica", 8)
+            pdf.drawString(x, row_y, text)
+    pdf.drawString(28, y - 70, "New Balance EUR 99,00")
     pdf.save()
 
     result = extract_bank_statement(path)
