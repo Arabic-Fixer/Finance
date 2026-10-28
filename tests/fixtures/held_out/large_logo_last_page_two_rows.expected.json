@@ -1,0 +1,31 @@
+{
+  "status": "accepted",
+  "transactions": [
+    {
+      "date": "2026-09-05",
+      "description": "Synthetic debit one",
+      "amount": "-10.00"
+    },
+    {
+      "date": "2026-09-04",
+      "description": "Synthetic credit one",
+      "amount": "20.00"
+    },
+    {
+      "date": "2026-09-03",
+      "description": "Synthetic debit two",
+      "amount": "-2.00"
+    },
+    {
+      "date": "2026-09-02",
+      "description": "Synthetic credit two",
+      "amount": "5.00"
+    },
+    {
+      "date": "2026-09-01",
+      "description": "Synthetic debit three",
+      "amount": "-3.00"
+    }
+  ],
+  "balance_difference": "0.00"
+}

@@ -18,6 +18,7 @@ class BalanceValidation:
     difference: Decimal | None
     explanation: str
     rows_affecting: int = 0
+    status: str = "complete"
 
 
 def validate_balance(

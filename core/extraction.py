@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 import json
@@ -126,6 +126,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
 
     with document:
         pages_with_words = 0
+        needs_ocr_pages: list[int] = []
         active_columns: list[tuple[str, float]] | None = None
         active_ambiguous = False
         page_rows_data: list[tuple[int, list[dict[str, Any]], list[list[dict[str, Any]]], list[tuple[str, float]], list[tuple[float, float, float]], bool, list[tuple[dict[str, Any], dict[str, Any] | None]], list[float]]] = []
@@ -134,7 +135,8 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         for page_number, page in enumerate(document.pages, start=1):
             words = page.extract_words(x_tolerance=2, y_tolerance=3, keep_blank_chars=False, use_text_flow=False)
             if not _has_usable_text_layer(page, words):
-                return _needs_ocr_result()
+                needs_ocr_pages.append(page_number)
+                continue
             pages_with_words += 1
             if statement_period is None:
                 statement_period = _parse_statement_period(page.extract_text() or "")
@@ -296,7 +298,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 statuses.append(ReportRow(flagged=flagged, uncertain=uncertain))
 
         if pages_with_words == 0:
-            warnings.append("Image-only PDF detected; scanned documents are not supported and were rejected.")
+            return _needs_ocr_result(needs_ocr_pages)
 
     if structure_rows_with_amount < MIN_STATEMENT_ROWS:
         if pages_with_words == 0:
@@ -321,6 +323,27 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
     sequence = check_source_sequence([row.source_index for row in transactions]) if any(row.source_index for row in transactions) else None
     balance_check = _validate_extracted_balances(opening_balance, closing_balance, transactions, report)
     forward_check = ForwardLineCheck(forward_pairs, forward_mismatches)
+    result_status = "accepted"
+    if needs_ocr_pages:
+        result_status = "incomplete"
+        page_list = ", ".join(str(page) for page in needs_ocr_pages)
+        page_label = "page" if len(needs_ocr_pages) == 1 else "pages"
+        warnings.append(
+            f"Needs OCR: {page_label} {page_list} have no usable text; their rows are unavailable and the balance check is incomplete."
+        )
+        if balance_check is None:
+            balance_check = validate_balance(
+                opening=opening_balance,
+                credits=[row.credit for row in transactions if row.credit is not None],
+                debits=[row.debit for row in transactions if row.debit is not None],
+                closing=closing_balance,
+            )
+        balance_check = replace(
+            balance_check,
+            passed=False,
+            explanation=f"Balance check incomplete: {page_label} {page_list} have no usable text layer.",
+            status="incomplete",
+        )
     if balance_check is not None and not balance_check.passed:
         warnings.append("Balance check failed; the difference is available in the balance check result.")
     return ExtractionResult(
@@ -332,7 +355,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         sequence_check=sequence,
         balance_check=balance_check,
         forward_line_check=forward_check,
-        status="accepted",
+        status=result_status,
     )
 
 
@@ -352,10 +375,11 @@ def _has_usable_text_layer(page, words: Sequence[dict[str, Any]]) -> bool:
     return text_area / (page.width * page.height) >= MIN_TEXT_COVERAGE
 
 
-def _needs_ocr_result() -> ExtractionResult:
+def _needs_ocr_result(page_numbers: Sequence[int] = ()) -> ExtractionResult:
+    page_list = ", ".join(str(page) for page in page_numbers) or "unknown"
     return ExtractionResult(
         transactions=[],
-        warnings=["Needs OCR: image-only or negligible-text PDF; no usable text layer was detected."],
+        warnings=[f"Needs OCR: image-only or negligible-text PDF on page(s) {page_list}; no usable text layer was detected."],
         opening_balance=None,
         closing_balance=None,
         report=ProcessingReport(rows=[]),
@@ -646,15 +670,15 @@ def _logical_cell_text(words: Sequence[dict[str, Any]]) -> tuple[str, bool]:
     if not any(_is_arabic(word["text"]) for word in ordered):
         return " ".join(unicodedata.normalize("NFKC", word["text"]) for word in ordered).strip(), False
 
-    has_visual_arabic = any(
-        any("\ufb50" <= char <= "\ufdff" or "\ufe70" <= char <= "\ufeff" for char in word["text"])
-        for word in ordered
-    )
-    if not has_visual_arabic:
+    arabic_order = _arabic_presentation_order(ordered)
+    if arabic_order == "ambiguous":
         # Base Arabic glyphs do not tell us whether the PDF encoded logical
         # Unicode or pre-reversed visual order. Preserve extracted order and
         # flag it instead of silently reversing it.
         return " ".join(unicodedata.normalize("NFKC", word["text"]) for word in ordered).strip(), True
+
+    if arabic_order == "logical":
+        return " ".join(unicodedata.normalize("NFKC", word["text"]) for word in ordered).strip(), False
 
     runs: list[tuple[bool, list[dict[str, Any]]]] = []
     for word in ordered:
@@ -670,6 +694,31 @@ def _logical_cell_text(words: Sequence[dict[str, Any]]) -> tuple[str, bool]:
         else:
             logical_parts.extend(unicodedata.normalize("NFKC", word["text"]) for word in run_words)
     return " ".join(logical_parts).strip(), False
+
+
+def _arabic_presentation_order(words: Sequence[dict[str, Any]]) -> str:
+    logical_score = 0
+    visual_score = 0
+    found_forms = False
+    for word in words:
+        ranks = []
+        for char in word["text"]:
+            if not ("\ufb50" <= char <= "\ufdff" or "\ufe70" <= char <= "\ufeff"):
+                continue
+            found_forms = True
+            name = unicodedata.name(char, "")
+            if "INITIAL FORM" in name:
+                ranks.append(1)
+            elif "MEDIAL FORM" in name:
+                ranks.append(2)
+            elif "FINAL FORM" in name:
+                ranks.append(3)
+        for left, right in zip(ranks, ranks[1:]):
+            logical_score += right > left
+            visual_score += right < left
+    if not found_forms or logical_score == visual_score:
+        return "ambiguous"
+    return "logical" if logical_score > visual_score else "visual"
 
 
 def _logicalize_visual_arabic_word(text: str) -> str:

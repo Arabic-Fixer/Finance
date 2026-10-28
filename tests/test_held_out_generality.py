@@ -1,6 +1,7 @@
 import json
 from decimal import Decimal
 from pathlib import Path
+import re
 
 import pytest
 
@@ -121,3 +122,43 @@ def test_ambiguous_arabic_text_order_is_preserved_and_flagged():
     assert result.report.rows_flagged == 3
     assert result.report.rows_uncertain == 3
     assert all(row.uncertainty_reasons == ("text_order",) for row in result.transactions)
+
+
+def test_large_image_does_not_reject_text_statement_with_two_final_rows():
+    expected = expected_data("large_logo_last_page_two_rows")
+    result = extract_bank_statement(FIXTURES / "large_logo_last_page_two_rows.pdf")
+
+    assert result.status == "accepted"
+    assert len(result.transactions) == 5
+    assert compare_rows(result.transactions, expected["transactions"]) == []
+    assert result.balance_check is not None and result.balance_check.passed
+    assert result.balance_check.difference == Decimal("0.00")
+
+
+def test_mixed_text_and_image_pages_return_incomplete_balance_with_page_numbers():
+    expected = expected_data("mixed_image_page")
+    result = extract_bank_statement(FIXTURES / "mixed_image_page.pdf")
+
+    assert result.status == "incomplete"
+    assert len(result.transactions) == expected["rows_expected_from_text_pages"]
+    assert result.balance_check is not None
+    assert result.balance_check.status == "incomplete"
+    assert not result.balance_check.passed
+    assert any("page 2" in warning.casefold() for warning in result.warnings)
+
+
+def test_visual_logical_and_presentation_form_arabic_rows_match_with_digits_intact():
+    results = [
+        extract_bank_statement(FIXTURES / f"arabic_order_{mode}.pdf")
+        for mode in ("visual", "logical", "presentation")
+    ]
+    expected = expected_data("arabic_order_visual")["transactions"]
+
+    for result in results:
+        assert result.status == "accepted"
+        assert compare_rows(result.transactions, expected) == []
+    descriptions = [[row.description for row in result.transactions] for result in results]
+    assert descriptions[0] == descriptions[1] == descriptions[2]
+    expected_digits = [re.findall(r"\d+", row["description"]) for row in expected]
+    actual_digits = [re.findall(r"\d+", text) for text in descriptions[0]]
+    assert actual_digits == expected_digits
