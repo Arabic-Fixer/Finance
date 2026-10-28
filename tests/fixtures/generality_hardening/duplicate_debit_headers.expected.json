@@ -1,0 +1,27 @@
+{
+  "status": "accepted",
+  "transactions": [
+    {
+      "date": "2026-04-01",
+      "description": "Synthetic ambiguous debit row 1",
+      "debit": "10.00",
+      "second_debit_header_value": "2.00"
+    },
+    {
+      "date": "2026-04-02",
+      "description": "Synthetic ambiguous debit row 2",
+      "debit": "5.00",
+      "second_debit_header_value": ""
+    },
+    {
+      "date": "2026-04-03",
+      "description": "Synthetic ambiguous debit row 3",
+      "debit": "",
+      "second_debit_header_value": "7.00"
+    }
+  ],
+  "review_required": true,
+  "safe_rejection_statuses": [
+    "unsupported_document_type"
+  ]
+}

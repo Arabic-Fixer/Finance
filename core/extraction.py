@@ -201,6 +201,18 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 continue
             anchors.sort(key=lambda pair: pair[0]["top"])
             row_edges = _row_y_edges([date_word for date_word, _source_word in anchors])
+            ignored_word_ids = {
+                id(word)
+                for line in lines
+                if _is_nontransaction_decoration(line)
+                for word in line
+            }
+            final_anchor_top = anchors[-1][0]["top"]
+            trailing_description_bottom = _trailing_description_bottom(
+                lines, columns, bounds, final_anchor_top, ignored_word_ids
+            )
+            if trailing_description_bottom is not None:
+                row_edges[-1] = max(row_edges[-1], trailing_description_bottom + 1)
             page_rows_data.append((page_number, words, lines, columns, bounds, ambiguous, anchors, row_edges))
             document_date_values.extend(date_word["text"] for date_word, _source_word in anchors)
             for index in range(len(anchors)):
@@ -226,11 +238,19 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         amount_locale = _infer_amount_locale(document_amount_values)
         for page_number, words, lines, columns, bounds, ambiguous, anchors, row_edges in page_rows_data:
             page_rows: list[tuple[Transaction, bool, bool]] = []
+            ignored_word_ids = {
+                id(word)
+                for line in lines
+                if _is_nontransaction_decoration(line)
+                for word in line
+            }
 
             for index, (date_word, source_word) in enumerate(anchors):
                 top, bottom = row_edges[index], row_edges[index + 1]
                 cell_words: dict[str, list[dict[str, Any]]] = {field: [] for field, _center in columns}
                 for word in words:
+                    if id(word) in ignored_word_ids:
+                        continue
                     if word["top"] < top or word["top"] >= bottom:
                         continue
                     field = _field_for_x(word["x0"], columns, bounds)
@@ -440,6 +460,43 @@ def _is_header_line(line: Sequence[dict[str, Any]]) -> bool:
     fields = [field for field, _center in _header_fields(line)]
     known = set(fields)
     return "date" in known and "description" in known and bool({"amount", "debit", "credit"} & known)
+
+
+def _is_nontransaction_decoration(line: Sequence[dict[str, Any]]) -> bool:
+    text = " ".join(word["text"] for word in sorted(line, key=lambda word: word["x0"]))
+    normalized = unicodedata.normalize("NFKC", text).casefold().strip()
+    normalized = re.sub(r"\s+", " ", normalized)
+    if re.fullmatch(r"(?:page\s+)?\d+\s*(?:of|/)\s*\d+", normalized):
+        return True
+    if re.fullmatch(r"page\s+\d+", normalized):
+        return True
+    return any(
+        re.fullmatch(pattern, normalized)
+        for pattern in (
+            r"(?:more transactions continue(?: on (?:the )?(?:next|following) (?:page|sheet))?|continuation of (?:entries|transactions)(?: on (?:the )?(?:next|following) (?:page|sheet))?|continued(?: on (?:the )?(?:next|following) (?:page|sheet)))(?: (?:page )?\d+ (?:of|/) \d+)?",
+        )
+    )
+
+
+def _trailing_description_bottom(lines, columns, bounds, anchor_top, ignored_word_ids):
+    """Extend the final row only across adjacent, description-only wrapped lines."""
+    previous_bottom = anchor_top
+    last_bottom = None
+    for line in sorted(lines, key=lambda value: value[0]["top"]):
+        line_words = [word for word in line if id(word) not in ignored_word_ids]
+        if not line_words or line_words[0]["top"] <= anchor_top:
+            continue
+        fields = {_field_for_x(word["x0"], columns, bounds) for word in line_words}
+        if fields != {"description"}:
+            break
+        heights = [word["bottom"] - word["top"] for word in line_words]
+        line_height = sorted(heights)[len(heights) // 2] if heights else 0
+        line_top = min(word["top"] for word in line_words)
+        if line_top - previous_bottom > max(18.0, line_height * 2.5):
+            break
+        previous_bottom = max(word["bottom"] for word in line_words)
+        last_bottom = previous_bottom
+    return last_bottom
 
 
 def _find_header(lines: Sequence[Sequence[dict[str, Any]]]):

@@ -21,7 +21,7 @@ The sanitized real-sample checker completed successfully with extracted/flagged/
 - **Layout C — unsupported documents:** documents without a repeated transaction-table structure are rejected with `unsupported_document_type`, zero transaction rows, and no partial output.
 - **Scanned PDFs:** image-only or negligible-text PDFs return `needs_ocr` with zero rows; OCR is not implemented. A document with usable text pages and an image-only page is marked `incomplete`, and its balance check is never presented as a pass.
 
-The extractor uses `pdfplumber` and requires a usable PDF text layer. It does not guarantee completeness. Header synonyms are configurable; previously recognized column mappings carry across headerless continuation pages. Ambiguous mappings and text order are surfaced for review. Date and numeric locale inference is per document and is not carried between documents. Unresolved yearless dates retain the original date value and are marked uncertain.
+The extractor uses `pdfplumber` and requires a usable PDF text layer. It does not guarantee completeness. Header synonyms are configurable; a recognized column mapping carries across headerless continuation pages only while the columns remain aligned. A shifted inherited map is rejected without partial rows. Ambiguous mappings and text order are surfaced for review. Date and numeric locale inference is per document and is not carried between documents. Unresolved yearless dates retain the original date value and are marked uncertain.
 
 ## Reporting and financial integrity
 
@@ -38,4 +38,7 @@ Money parsing, normalization, and balance arithmetic use `Decimal`; ambiguous ex
 - Yearless dates require a statement period that resolves the date uniquely. Otherwise the original yearless value is retained and flagged for review.
 - Locale conventions are inferred from the current document only. Ambiguous or malformed values are not silently guessed.
 - A balance equation can detect some extraction problems but cannot establish transaction completeness or correctness.
-- The precise product policy for which findings should be flagged versus uncertain remains subject to product-owner approval, as noted above.
+- Numeric page footers and recognized continuation labels are excluded from transaction cells. Other decorative labels may require new synthetic regression coverage.
+- Long final wrapped descriptions extend to the last detected description line. Layouts with overlapping columns, rotated tables, or multiple side-by-side tables are not fully supported; shifted headerless maps and rotated tables are rejected, while an ambiguous side-by-side mapping may emit rows only with all emitted rows flagged and a warning.
+- A row with duplicate debit-mapped headers and no credit header is surfaced as an ambiguous column mapping and all emitted rows are flagged for review.
+- The flagged-versus-uncertain policy is documented above; flagged and uncertain counts remain separate and may overlap.

@@ -1,0 +1,51 @@
+{
+  "status": "accepted",
+  "transactions": [
+    {
+      "date": "2026-03-01",
+      "description": "Synthetic left row 1",
+      "debit": "10.00",
+      "credit": null,
+      "balance": null
+    },
+    {
+      "date": "2026-03-01",
+      "description": "Synthetic right row 1",
+      "debit": "110.00",
+      "credit": null,
+      "balance": null
+    },
+    {
+      "date": "2026-03-02",
+      "description": "Synthetic left row 2",
+      "debit": "11.00",
+      "credit": null,
+      "balance": null
+    },
+    {
+      "date": "2026-03-02",
+      "description": "Synthetic right row 2",
+      "debit": "111.00",
+      "credit": null,
+      "balance": null
+    },
+    {
+      "date": "2026-03-03",
+      "description": "Synthetic left row 3",
+      "debit": "12.00",
+      "credit": null,
+      "balance": null
+    },
+    {
+      "date": "2026-03-03",
+      "description": "Synthetic right row 3",
+      "debit": "112.00",
+      "credit": null,
+      "balance": null
+    }
+  ],
+  "review_required": false,
+  "safe_rejection_statuses": [
+    "unsupported_document_type"
+  ]
+}
