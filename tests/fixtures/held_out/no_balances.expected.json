@@ -1,0 +1,21 @@
+{
+  "status": "accepted",
+  "transactions": [
+    {
+      "date": "2026-06-03",
+      "description": "Synthetic cash out",
+      "amount": "-5.00"
+    },
+    {
+      "date": "2026-06-02",
+      "description": "Synthetic cash in",
+      "amount": "5.00"
+    },
+    {
+      "date": "2026-06-01",
+      "description": "Synthetic transfer",
+      "amount": "-1.00"
+    }
+  ],
+  "balance_difference": "not_checkable"
+}

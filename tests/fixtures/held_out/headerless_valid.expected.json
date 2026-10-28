@@ -1,0 +1,23 @@
+{
+  "allowed_statuses": [
+    "accepted_with_inferred_map",
+    "unsupported_document_type"
+  ],
+  "transactions": [
+    {
+      "date": "2026-08-03",
+      "description": "Synthetic headerless debit",
+      "amount": "-3.00"
+    },
+    {
+      "date": "2026-08-02",
+      "description": "Synthetic headerless credit",
+      "amount": "4.00"
+    },
+    {
+      "date": "2026-08-01",
+      "description": "Synthetic headerless transfer",
+      "amount": "-1.00"
+    }
+  ]
+}

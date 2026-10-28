@@ -1,0 +1,21 @@
+{
+  "status": "accepted",
+  "transactions": [
+    {
+      "date": "2024-03-25",
+      "description": "Synthetic debit",
+      "amount": "-10.00"
+    },
+    {
+      "date": "2024-03-24",
+      "description": "Synthetic credit",
+      "amount": "20.00"
+    },
+    {
+      "date": "2024-03-23",
+      "description": "Synthetic debit",
+      "amount": "-2.00"
+    }
+  ],
+  "balance_difference": "0.00"
+}

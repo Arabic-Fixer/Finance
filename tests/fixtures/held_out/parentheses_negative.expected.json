@@ -1,0 +1,21 @@
+{
+  "status": "accepted",
+  "transactions": [
+    {
+      "date": "2026-05-03",
+      "description": "Synthetic debit",
+      "amount": "-1149.47"
+    },
+    {
+      "date": "2026-05-02",
+      "description": "Synthetic credit",
+      "amount": "1200.00"
+    },
+    {
+      "date": "2026-05-01",
+      "description": "Synthetic fee",
+      "amount": "-50.53"
+    }
+  ],
+  "balance_difference": "0.00"
+}

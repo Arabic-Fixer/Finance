@@ -1,0 +1,27 @@
+{
+  "status": "accepted",
+  "transactions": [
+    {
+      "date": "2026-04-03",
+      "description": "Synthetic debit one",
+      "debit": "10.00",
+      "credit": null,
+      "balance": "90.00"
+    },
+    {
+      "date": "2026-04-02",
+      "description": "Synthetic credit",
+      "debit": null,
+      "credit": "20.00",
+      "balance": "110.00"
+    },
+    {
+      "date": "2026-04-01",
+      "description": "Synthetic debit two",
+      "debit": "2.00",
+      "credit": null,
+      "balance": "108.00"
+    }
+  ],
+  "balance_difference": "0.00"
+}
