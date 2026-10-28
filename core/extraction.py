@@ -302,9 +302,9 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         if pages_with_words == 0:
             warnings = [warning for warning in warnings if "image-only" in warning.casefold()]
             if not warnings:
-                warnings.append("Unsupported document type: no repeated transaction table with a date and amount column was detected.")
+                warnings.append("Unsupported document type: no transaction table detected.")
         else:
-            warnings = ["Unsupported document type: no repeated transaction table with a date and amount column was detected."]
+            warnings = ["Unsupported document type: no transaction table detected."]
         return ExtractionResult(
             transactions=[],
             warnings=warnings,
