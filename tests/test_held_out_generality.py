@@ -59,10 +59,10 @@ def test_held_out_statement_matches_expected(name):
         assert result.balance_check.difference == Decimal(expected["balance_difference"])
 
 
-@pytest.mark.xfail(strict=True, reason="Scanned PDFs are rejected but the result status does not yet say needs_ocr")
-def test_scanned_image_requests_ocr_and_emits_no_rows():
-    expected = expected_data("scanned_image")
-    result = extract_bank_statement(FIXTURES / "scanned_image.pdf")
+@pytest.mark.parametrize("name", ["scanned_image", "scanned_negligible_text"])
+def test_scanned_or_negligible_text_requests_ocr_and_emits_no_rows(name):
+    expected = expected_data(name)
+    result = extract_bank_statement(FIXTURES / f"{name}.pdf")
 
     assert result.status == expected["status"]
     assert result.transactions == []

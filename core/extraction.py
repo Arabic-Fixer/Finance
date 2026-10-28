@@ -24,6 +24,7 @@ from core.report import ProcessingReport, ReportRow
 from core.validation import BalanceValidation, validate_balance
 
 MIN_STATEMENT_ROWS = 3
+MIN_TEXT_COVERAGE = 0.0001
 
 
 @dataclass(frozen=True)
@@ -122,8 +123,8 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         document_amount_values: list[str] = []
         for page_number, page in enumerate(document.pages, start=1):
             words = page.extract_words(x_tolerance=2, y_tolerance=3, keep_blank_chars=False, use_text_flow=False)
-            if not words:
-                continue
+            if not _has_usable_text_layer(page, words):
+                return _needs_ocr_result()
             pages_with_words += 1
             if statement_period is None:
                 statement_period = _parse_statement_period(page.extract_text() or "")
@@ -325,6 +326,27 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
 def _empty_result(warnings: list[str]) -> ExtractionResult:
     return ExtractionResult(
         [], warnings, None, None, ProcessingReport(rows=[]), status="unsupported_document_type"
+    )
+
+
+def _has_usable_text_layer(page, words: Sequence[dict[str, Any]]) -> bool:
+    if not words or page.width <= 0 or page.height <= 0:
+        return False
+    text_area = sum(
+        max(0.0, word["x1"] - word["x0"]) * max(0.0, word["bottom"] - word["top"])
+        for word in words
+    )
+    return text_area / (page.width * page.height) >= MIN_TEXT_COVERAGE
+
+
+def _needs_ocr_result() -> ExtractionResult:
+    return ExtractionResult(
+        transactions=[],
+        warnings=["Needs OCR: image-only or negligible-text PDF; no usable text layer was detected."],
+        opening_balance=None,
+        closing_balance=None,
+        report=ProcessingReport(rows=[]),
+        status="needs_ocr",
     )
 
 
