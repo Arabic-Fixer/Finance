@@ -88,6 +88,13 @@ def sequence_summary(result) -> str:
 
 
 def balance_summary(result) -> str:
+    if result.report.rows_uncertain:
+        return "uncertain"
+    if result.balance_check is not None:
+        difference = result.balance_check.difference
+        if difference is None:
+            return "not_checked"
+        return "pass; difference_zero" if result.balance_check.passed else "fail; difference_nonzero"
     if result.opening_balance is None or result.closing_balance is None:
         return "not_checked"
     if not result.transactions:

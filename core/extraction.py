@@ -1,4 +1,7 @@
-"""Digitally generated bank statement extraction using pdfplumber word geometry."""
+"""Digitally generated statement extraction using pdfplumber word geometry."""
+from __future__ import annotations
+
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -8,9 +11,16 @@ from typing import Any, Sequence
 
 import pdfplumber
 
-from core.report import ProcessingReport
-from core.report import ReportRow
-from core.normalization import NormalizedAmount, NormalizedDate, normalize_amount, normalize_date
+from core.normalization import (
+    LedgerAmount,
+    NormalizedAmount,
+    NormalizedDate,
+    normalize_amount,
+    normalize_date,
+    parse_ledger_amount,
+)
+from core.report import ProcessingReport, ReportRow
+from core.validation import BalanceValidation, validate_balance
 
 
 @dataclass(frozen=True)
@@ -21,6 +31,41 @@ class Transaction:
     credit: Decimal | None = None
     amount: Decimal | None = None
     balance: Decimal | None = None
+    source_index: str | None = None
+    value_date: str | None = None
+    transaction_number: str | None = None
+    direction: str | None = None
+
+    @property
+    def reason(self) -> str:
+        """Layout-neutral alias for the source transaction description."""
+        return self.description
+
+
+@dataclass(frozen=True)
+class SequenceCheck:
+    gaps: tuple[str, ...] = ()
+    duplicates: tuple[str, ...] = ()
+    invalid: tuple[str, ...] = ()
+
+    @property
+    def passed(self) -> bool:
+        return not self.gaps and not self.duplicates and not self.invalid
+
+
+def check_source_sequence(indexes: Sequence[str | int | None]) -> SequenceCheck:
+    values = [str(index).strip() for index in indexes if index is not None and str(index).strip()]
+    try:
+        numeric = [int(value) for value in values]
+    except ValueError:
+        invalid = tuple(value for value in values if not value.isdigit())
+        return SequenceCheck(invalid=invalid)
+    counts = Counter(numeric)
+    duplicates = tuple(str(value) for value in sorted(key for key, count in counts.items() if count > 1))
+    gaps = ()
+    if numeric:
+        gaps = tuple(str(value) for value in range(min(numeric), max(numeric) + 1) if value not in counts)
+    return SequenceCheck(gaps=gaps, duplicates=duplicates)
 
 
 @dataclass(frozen=True)
@@ -30,14 +75,18 @@ class ExtractionResult:
     opening_balance: Decimal | None
     closing_balance: Decimal | None
     report: ProcessingReport
+    sequence_check: SequenceCheck | None = None
+    balance_check: BalanceValidation | None = None
 
 
 def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
     warnings: list[str] = []
-    rows: list[Transaction] = []
-    row_status: list[ReportRow] = []
+    transactions: list[Transaction] = []
+    statuses: list[ReportRow] = []
     opening_balance: Decimal | None = None
     closing_balance: Decimal | None = None
+    active_columns: list[tuple[str, float]] | None = None
+    active_ambiguous = False
     try:
         document = pdfplumber.open(str(pdf_path))
     except Exception as exc:
@@ -51,68 +100,83 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 continue
             pages_with_words += 1
             lines = _group_lines(words)
-            header = _find_header(lines)
-            if header is None:
+
+            for line in lines:
+                line_text = " ".join(word["text"] for word in sorted(line, key=lambda word: word["x0"])).casefold()
+                if _is_opening_balance_line(line_text):
+                    value = _first_amount_word(line)
+                    if value:
+                        opening_balance = _parse_balance(value["text"], warnings, "opening balance")
+                elif _is_closing_balance_line(line_text):
+                    value = _first_amount_word(line)
+                    if value:
+                        closing_balance = _parse_balance(value["text"], warnings, "closing balance")
+
+            found_header = _find_header(lines)
+            if found_header:
+                active_columns, active_ambiguous = found_header
+                if active_ambiguous:
+                    warnings.append(f"Page {page_number}: ambiguous column mapping; affected rows are flagged for review.")
+            elif active_columns is None:
                 if page_number == 1:
                     warnings.append(f"Page {page_number}: could not locate a recognizable transaction table header.")
                 continue
-
-            columns, ambiguous = header
-            if ambiguous:
-                warnings.append(f"Page {page_number}: ambiguous column mapping; affected transaction rows are flagged for review.")
+            # A headerless page after a recognized table inherits that table's
+            # word-coordinate mapping until another header is encountered.
+            columns = active_columns
+            ambiguous = active_ambiguous
             bounds = _column_bounds(columns)
-            date_column = _column_center(columns, "date")
-            date_words: list[dict[str, Any]] = []
+            date_center = _column_center(columns, "date")
+            source_center = _column_center(columns, "source_index")
+            anchors: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
 
             for line in lines:
-                text = " ".join(word["text"] for word in sorted(line, key=lambda word: word["x0"]))
-                lowered = text.casefold()
-                if "opening" in lowered and "balance" in lowered:
-                    amount_word = _first_amount_word(line)
-                    if amount_word:
-                        opening_balance = _parse_money(amount_word["text"], warnings, "opening balance")
-                    continue
-                if "closing" in lowered and "balance" in lowered:
-                    amount_word = _first_amount_word(line)
-                    if amount_word:
-                        closing_balance = _parse_money(amount_word["text"], warnings, "closing balance")
-                    continue
                 if _is_header_line(line):
                     continue
-                date_word = _date_word_in_column(line, date_column, bounds)
-                if date_word is not None:
-                    date_words.append(date_word)
+                date_word = _word_in_column(line, date_center, columns, bounds, _looks_like_date)
+                source_word = _word_in_column(line, source_center, columns, bounds, _looks_like_source_index) if source_center is not None else None
+                if date_word is not None and (source_center is None or source_word is not None):
+                    anchors.append((date_word, source_word))
 
-            if not date_words:
+            if not anchors:
                 continue
-            date_words.sort(key=lambda word: word["top"])
-            y_edges = _row_y_edges(date_words)
-            page_transactions: list[tuple[float, Transaction, bool, bool]] = []
-            for index, date_word in enumerate(date_words):
-                top, bottom = y_edges[index], y_edges[index + 1]
+            anchors.sort(key=lambda pair: pair[0]["top"])
+            row_edges = _row_y_edges([date_word for date_word, _source_word in anchors])
+            date_first = _infer_day_first([date_word["text"] for date_word, _source_word in anchors])
+            page_rows: list[tuple[Transaction, bool, bool]] = []
+
+            for index, (date_word, source_word) in enumerate(anchors):
+                top, bottom = row_edges[index], row_edges[index + 1]
                 cell_words: dict[str, list[dict[str, Any]]] = {field: [] for field, _center in columns}
                 for word in words:
                     if word["top"] < top or word["top"] >= bottom:
                         continue
-                    # Exclude metadata/header tokens; row cells are assigned by the
-                    # nearest header center and its word-derived x-ranges.
                     field = _field_for_x(word["x0"], columns, bounds)
                     if field:
-                        cell_words[field].append(word)
+                        cell_words.setdefault(field, []).append(word)
 
-                normalized_date, date_uncertain, date_warning = _parse_date_word(date_word["text"])
+                normalized_date, date_uncertain, date_warning = _parse_date_word(date_word["text"], day_first=date_first)
                 if date_warning:
-                    warnings.append(f"Page {page_number}: {date_warning}")
+                    warnings.append(f"Page {page_number}: uncertain transaction date.")
                 description = _logical_cell_text(cell_words.get("description", []))
                 debit, debit_uncertain = _parse_optional_money(cell_words.get("debit", []), warnings, "debit")
                 credit, credit_uncertain = _parse_optional_money(cell_words.get("credit", []), warnings, "credit")
-                amount, amount_uncertain = _parse_optional_money(cell_words.get("amount", []), warnings, "amount")
-                if any(field == "amount" for field, _center in columns) and amount is not None:
-                    # Signed statement convention: negative is a debit, positive
-                    # is a credit. The source amount remains available unchanged.
+                amount, direction, amount_uncertain = _parse_amount_cell(cell_words.get("amount", []), warnings)
+                if amount is not None and direction:
+                    if direction == "D":
+                        debit, credit = abs(amount), None
+                    else:
+                        debit, credit = None, abs(amount)
+                elif amount is not None:
                     debit = abs(amount) if amount < 0 else Decimal("0")
                     credit = amount if amount > 0 else Decimal("0")
                 balance, balance_uncertain = _parse_optional_money(cell_words.get("balance", []), warnings, "running balance")
+                value_date, value_date_uncertain = _parse_optional_date(cell_words.get("value_date", []), date_first)
+                transaction_number = _cell_text(cell_words.get("transaction_number", [])) or None
+                source_index = _cell_text(cell_words.get("source_index", [])) or None
+                if source_word is not None:
+                    source_index = source_word["text"]
+
                 transaction = Transaction(
                     date=normalized_date,
                     description=description,
@@ -120,24 +184,37 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     credit=credit,
                     amount=amount,
                     balance=balance,
+                    source_index=source_index,
+                    value_date=value_date,
+                    transaction_number=transaction_number,
+                    direction=direction,
                 )
-                page_transactions.append((float(date_word["top"]), transaction, date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain, ambiguous))
+                uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain
+                page_rows.append((transaction, ambiguous or amount_uncertain, uncertain))
 
-            for _top, transaction, uncertain, flagged in page_transactions:
-                rows.append(transaction)
-                row_status.append(ReportRow(flagged=flagged, uncertain=uncertain))
+            for transaction, flagged, uncertain in page_rows:
+                transactions.append(transaction)
+                statuses.append(ReportRow(flagged=flagged, uncertain=uncertain))
 
         if pages_with_words == 0:
             warnings.append("Image-only PDF detected; scanned documents are not supported and were rejected.")
 
-    if not rows and pages_with_words and not any("ambiguous" in warning.lower() for warning in warnings):
+    if not transactions and pages_with_words and not any("ambiguous" in warning.casefold() for warning in warnings):
         warnings.append("No transaction rows could be extracted from this PDF.")
+
+    report = ProcessingReport(rows=statuses)
+    sequence = check_source_sequence([row.source_index for row in transactions]) if any(row.source_index for row in transactions) else None
+    balance_check = _validate_extracted_balances(opening_balance, closing_balance, transactions, report)
+    if balance_check is not None and not balance_check.passed:
+        warnings.append("Balance check failed; the difference is available in the balance check result.")
     return ExtractionResult(
-        transactions=rows,
+        transactions=transactions,
         warnings=warnings,
         opening_balance=opening_balance,
         closing_balance=closing_balance,
-        report=ProcessingReport(rows=row_status),
+        report=report,
+        sequence_check=sequence,
+        balance_check=balance_check,
     )
 
 
@@ -155,38 +232,94 @@ def _group_lines(words: Sequence[dict[str, Any]], tolerance: float = 3.0) -> lis
     return lines
 
 
+def _header_tokens(text: str) -> str:
+    return re.sub(r"[^a-z0-9/]", "", text.casefold())
+
+
 def _canonical_header(text: str) -> str | None:
-    token = re.sub(r"[^a-z]", "", text.casefold())
+    token = _header_tokens(text)
     return {
+        "a/n": "source_index",
+        "an": "source_index",
         "date": "date",
+        "transactiondate": "date",
+        "bookingdate": "date",
         "description": "description",
+        "reason": "description",
+        "narrative": "description",
+        "details": "description",
+        "memo": "description",
+        "transaction": "description",
         "debit": "debit",
+        "withdrawal": "debit",
         "credit": "credit",
+        "deposit": "credit",
         "amount": "amount",
+        "debitcredit": "amount",
         "balance": "balance",
+        "runningbalance": "balance",
+        "branch": "branch",
+        "valeur": "value_date",
+        "valuedate": "value_date",
+        "transactionnumber": "transaction_number",
+        "transactionid": "transaction_number",
+        "reference": "transaction_number",
+        "number": "transaction_number",
     }.get(token)
 
 
+def _header_fields(line: Sequence[dict[str, Any]]) -> list[tuple[str, float]]:
+    words = sorted(line, key=lambda word: word["x0"])
+    found: list[tuple[str, float]] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        token = _header_tokens(word["text"])
+        if token == "transaction" and index + 1 < len(words) and _header_tokens(words[index + 1]["text"]) == "number":
+            next_word = words[index + 1]
+            found.append(("transaction_number", (word["x0"] + next_word["x1"]) / 2))
+            index += 2
+            continue
+        if token == "value" and index + 1 < len(words) and _header_tokens(words[index + 1]["text"]) == "date":
+            next_word = words[index + 1]
+            found.append(("value_date", (word["x0"] + next_word["x1"]) / 2))
+            index += 2
+            continue
+        field = _canonical_header(word["text"])
+        if field:
+            found.append((field, (word["x0"] + word["x1"]) / 2))
+        index += 1
+    return found
+
+
 def _is_header_line(line: Sequence[dict[str, Any]]) -> bool:
-    fields = [_canonical_header(word["text"]) for word in line]
-    known = set(field for field in fields if field)
-    return "date" in known and "description" in known and ("amount" in known or "debit" in known or "credit" in known)
+    fields = [field for field, _center in _header_fields(line)]
+    known = set(fields)
+    return "date" in known and "description" in known and bool({"amount", "debit", "credit"} & known)
 
 
 def _find_header(lines: Sequence[Sequence[dict[str, Any]]]):
-    for line in lines:
-        found = [(field, (word["x0"] + word["x1"]) / 2) for word in line if (field := _canonical_header(word["text"]))]
-        found_fields = {field for field, _center in found}
-        if "date" not in found_fields or "description" not in found_fields:
+    for index, line in enumerate(lines):
+        found = _header_fields(line)
+        fields = {field for field, _center in found}
+        if "date" not in fields or "description" not in fields:
             continue
-        if not ("amount" in found_fields or "debit" in found_fields or "credit" in found_fields):
+        # Some statement tables place a wrapped unit label on its own line.
+        # Associate nearby header words by page coordinates, never body rows.
+        base_top = line[0]["top"]
+        for nearby in lines:
+            if nearby is line or abs(nearby[0]["top"] - base_top) > 18:
+                continue
+            for field, center in _header_fields(nearby):
+                if field not in fields:
+                    found.append((field, center))
+                    fields.add(field)
+        if not ({"amount", "debit", "credit"} & fields):
             continue
-        ambiguous = len({field for field, _ in found}) != len(found)
+        ambiguous = len({field for field, _center in found}) != len(found)
         ordered = sorted(found, key=lambda pair: pair[1])
-        # A duplicate Debit header is inherently ambiguous; keep the conventional
-        # left debit/right credit mapping provisional, while flagging every row.
         debit_positions = [center for field, center in ordered if field == "debit"]
-        if len(debit_positions) == 2 and "credit" not in found_fields:
+        if len(debit_positions) == 2 and "credit" not in fields:
             ordered = [(field, center) for field, center in ordered if field != "debit"]
             ordered.extend([("debit", debit_positions[0]), ("credit", debit_positions[1])])
             ordered.sort(key=lambda pair: pair[1])
@@ -208,8 +341,6 @@ def _column_center(columns, field: str):
 
 
 def _field_for_x(x: float, columns, bounds):
-    # Derive the x intervals from the actual header word centers, then return
-    # that header's field identity rather than relying on textual row splitting.
     for center, left, right in bounds:
         if left <= x < right:
             candidates = [(abs(candidate_center - center), field) for field, candidate_center in columns]
@@ -218,45 +349,67 @@ def _field_for_x(x: float, columns, bounds):
     return None
 
 
-def _row_y_edges(date_words: Sequence[dict[str, Any]]) -> list[float]:
-    centers = [word["top"] for word in date_words]
-    if len(centers) == 1:
-        return [centers[0] - 1.0, centers[0] + 20.0]
-    return [centers[0] - 1.0, *[(a + b) / 2 for a, b in zip(centers, centers[1:])], centers[-1] + 20.0]
-
-
-def _date_word_in_column(line, date_center, bounds):
-    if date_center is None:
+def _word_in_column(line, center, columns, bounds, predicate):
+    if center is None:
         return None
     for word in line:
-        if _looks_like_date(word["text"]):
-            if _field_for_x(word["x0"], [("date", date_center)], bounds) == "date":
-                return word
+        if predicate(word["text"]) and _field_for_x(word["x0"], columns, bounds) == _field_at_center(center, columns):
+            return word
     return None
 
 
+def _field_at_center(center, columns):
+    return min(columns, key=lambda pair: abs(pair[1] - center))[0]
+
+
+def _row_y_edges(anchor_words: Sequence[dict[str, Any]]) -> list[float]:
+    centers = [word["top"] for word in anchor_words]
+    if len(centers) == 1:
+        return [centers[0] - 1.0, centers[0] + 20.0]
+    return [centers[0] - 1.0, *[(left + right) / 2 for left, right in zip(centers, centers[1:])], centers[-1] + 20.0]
+
+
 def _looks_like_date(text: str) -> bool:
-    normalized = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
-    for dash in ("−", "–", "‒", "—", "―", "﹘", "﹣", "－"):
-        normalized = normalized.replace(dash, "-")
-    return bool(re.fullmatch(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}", normalized))
+    value = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    return bool(re.fullmatch(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}", value))
 
 
-def _parse_date_word(text: str) -> tuple[str, bool, str | None]:
-    normalized = text
+def _looks_like_source_index(text: str) -> bool:
+    return text.strip().isdigit()
+
+
+def _normalize_dash_variants(value: str) -> str:
     for dash in ("−", "–", "‒", "—", "―", "﹘", "﹣", "－"):
-        normalized = normalized.replace(dash, "-")
-    # In the fixture PDFs Arabic-Indic ISO date components are visually reordered
-    # by bidi as DD-MM-YYYY. Restore the three component order without reversing
-    # the digit runs themselves.
+        value = value.replace(dash, "-")
+    return value
+
+
+def _infer_day_first(values: Sequence[str]) -> bool | None:
+    observed: set[bool] = set()
+    for value in values:
+        normalized = _normalize_dash_variants(value.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+        match = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", normalized)
+        if not match:
+            continue
+        first, second = int(match.group(1)), int(match.group(2))
+        if first > 12 and second <= 12:
+            observed.add(True)
+        elif second > 12 and first <= 12:
+            observed.add(False)
+    return observed.pop() if len(observed) == 1 else None
+
+
+def _parse_date_word(text: str, *, day_first: bool | None = None) -> tuple[str, bool, str | None]:
+    normalized = _normalize_dash_variants(text)
     normalized_digits = normalized.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+    # Some PDF bidi encodings reverse the order of Arabic-Indic ISO date
+    # components. Restore component order while keeping digit runs unchanged.
     if any("٠" <= char <= "٩" for char in text) and re.fullmatch(r"\d{1,2}-\d{1,2}-\d{4}", normalized_digits):
         pieces = normalized_digits.split("-")
-        normalized = "-".join([pieces[2], pieces[1], pieces[0]])
-    normalized = normalized.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
-    parsed = normalize_date(normalized)
+        normalized_digits = "-".join([pieces[2], pieces[1], pieces[0]])
+    parsed = normalize_date(normalized_digits, day_first=day_first)
     if isinstance(parsed, NormalizedDate):
-        return normalized, parsed.uncertain, parsed.warning
+        return normalized_digits, parsed.uncertain, parsed.warning
     return parsed.isoformat(), False, None
 
 
@@ -269,16 +422,6 @@ def _logical_cell_text(words: Sequence[dict[str, Any]]) -> str:
         return ""
     ordered = sorted(words, key=lambda word: (word["top"], word["x0"]))
     ordered = [word for word in ordered if word["text"].casefold() != "(continued)"]
-    if not any(_is_arabic(word["text"]) for word in ordered):
-        return " ".join(unicodedata.normalize("NFKC", word["text"]) for word in ordered).strip()
-
-    # PDF bidi output is visual order: reverse the order of direction runs,
-    # reverse Arabic words and their visual character order, and preserve LTR
-    # (Latin/digit) runs exactly as read from left to right.
-    runs: list[tuple[bool, list[dict[str, Any]]]] = []
-    # A continuation line can repeat a suffix already present on the first
-    # line (as happens in statements that repeat a wrapped reference). Ignore
-    # only that exact duplicated line suffix.
     lines: list[list[dict[str, Any]]] = []
     for word in ordered:
         if not lines or abs(word["top"] - lines[-1][0]["top"]) > 3:
@@ -295,6 +438,10 @@ def _logical_cell_text(words: Sequence[dict[str, Any]]) -> str:
         ordered.extend(line)
         prior_tokens.extend(tokens)
 
+    if not any(_is_arabic(word["text"]) for word in ordered):
+        return " ".join(unicodedata.normalize("NFKC", word["text"]) for word in ordered).strip()
+
+    runs: list[tuple[bool, list[dict[str, Any]]]] = []
     for word in ordered:
         rtl_word = _is_arabic(word["text"])
         if not runs or runs[-1][0] != rtl_word:
@@ -310,25 +457,70 @@ def _logical_cell_text(words: Sequence[dict[str, Any]]) -> str:
     return " ".join(logical_parts).strip()
 
 
+def _cell_text(words: Sequence[dict[str, Any]]) -> str:
+    return " ".join(word["text"] for word in sorted(words, key=lambda word: word["x0"])).strip()
+
+
 def _first_amount_word(line):
     candidates = [word for word in sorted(line, key=lambda word: word["x0"]) if re.search(r"\d", word["text"])]
     return candidates[-1] if candidates else None
 
 
-def _parse_money(text: str, warnings: list[str], label: str) -> Decimal | None:
-    result = normalize_amount(text)
-    if isinstance(result, NormalizedAmount):
-        warnings.append(f"Uncertain {label}: {result.warning}")
+def _is_opening_balance_line(text: str) -> bool:
+    return "balance" in text and ("opening" in text or "previous" in text or "brought forward" in text)
+
+
+def _is_closing_balance_line(text: str) -> bool:
+    return "balance" in text and ("closing" in text or "new gross" in text or "carried forward" in text or "new balance" in text)
+
+
+def _parse_balance(text: str, warnings: list[str], label: str) -> Decimal | None:
+    parsed = normalize_amount(text)
+    if isinstance(parsed, NormalizedAmount):
+        warnings.append(f"Uncertain {label} value.")
         return None
-    return result
+    return parsed
 
 
 def _parse_optional_money(words, warnings, label):
     if not words:
         return None, False
-    text = " ".join(word["text"] for word in sorted(words, key=lambda word: word["x0"]))
-    parsed = normalize_amount(text)
-    if isinstance(parsed, NormalizedAmount):
-        warnings.append(f"Uncertain {label}: {parsed.warning}")
+    text = _cell_text(words)
+    result = normalize_amount(text)
+    if isinstance(result, NormalizedAmount):
+        warnings.append(f"Uncertain {label} value.")
         return None, True
-    return parsed, False
+    return result, False
+
+
+def _parse_amount_cell(words, warnings):
+    if not words:
+        return None, None, False
+    text = _cell_text(words)
+    if re.search(r"[dDcC]\s*$", text):
+        parsed: LedgerAmount = parse_ledger_amount(text)
+        if parsed.uncertain:
+            warnings.append("Ambiguous or uncertain ledger amount.")
+            return None, parsed.direction, True
+        return parsed.amount, parsed.direction, False
+    result = normalize_amount(text)
+    if isinstance(result, NormalizedAmount):
+        warnings.append("Ambiguous or uncertain transaction amount.")
+        return None, None, True
+    return result, None, False
+
+
+def _parse_optional_date(words, day_first):
+    if not words:
+        return None, False
+    value = _cell_text(words)
+    normalized, uncertain, _warning = _parse_date_word(value, day_first=day_first)
+    return normalized, uncertain
+
+
+def _validate_extracted_balances(opening, closing, transactions, report):
+    if opening is None or closing is None or not transactions or report.rows_uncertain:
+        return None
+    credits = [row.credit for row in transactions if row.credit is not None]
+    debits = [row.debit for row in transactions if row.debit is not None]
+    return validate_balance(opening=opening, credits=credits, debits=debits, closing=closing)

@@ -1,8 +1,9 @@
 """Value-preserving date and amount normalization."""
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 import re
+import unicodedata
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,14 @@ class NormalizedAmount:
 @dataclass(frozen=True)
 class NormalizedDate:
     value: date | None
+    uncertain: bool
+    warning: str | None = None
+
+
+@dataclass(frozen=True)
+class LedgerAmount:
+    amount: Decimal | None
+    direction: str | None
     uncertain: bool
     warning: str | None = None
 
@@ -118,7 +127,36 @@ def normalize_amount(source: str) -> Decimal | NormalizedAmount:
         return _uncertain_amount(source, "invalid decimal amount")
 
 
-def normalize_date(source: str) -> date | NormalizedDate:
+def parse_ledger_amount(source: str) -> LedgerAmount:
+    """Parse a signed European ledger amount with a trailing D/C marker."""
+    match = re.fullmatch(r"\s*(.*?)\s*([dDcC])\s*", str(source))
+    if not match or not match.group(1).strip():
+        return LedgerAmount(None, None, True, f"Uncertain ledger amount {source!r}: missing trailing D/C direction marker.")
+    magnitude_text, direction = match.group(1).strip(), match.group(2).upper()
+    parsed = normalize_amount(magnitude_text)
+    if isinstance(parsed, NormalizedAmount):
+        return LedgerAmount(None, direction, True, parsed.warning)
+    if parsed < 0:
+        return LedgerAmount(None, direction, True, f"Uncertain ledger amount {source!r}: amount sign conflicts with D/C direction marker.")
+    signed = -parsed if direction == "D" else parsed
+    return LedgerAmount(signed, direction, False, None)
+
+
+_GREEK_CONFUSABLES = str.maketrans({
+    "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ο": "o",
+    "ρ": "p", "τ": "t", "υ": "y", "χ": "x", "ν": "v",
+    "Α": "a", "Β": "b", "Ε": "e", "Ι": "i", "Κ": "k", "Ο": "o",
+    "Ρ": "p", "Τ": "t", "Υ": "y", "Χ": "x", "Ν": "v",
+})
+
+
+def normalized_match_key(text: str) -> str:
+    """Create a comparison key while leaving source text untouched elsewhere."""
+    normalized = unicodedata.normalize("NFKC", str(text)).casefold().translate(_GREEK_CONFUSABLES)
+    return " ".join(normalized.split())
+
+
+def normalize_date(source: str, *, day_first: bool | None = None) -> date | NormalizedDate:
     """Parse unambiguous ISO dates; surface ambiguous numeric dates for review."""
     value = str(source).strip().translate(_DIGITS)
     for dash in ("−", "–", "‒", "—", "―", "﹘", "﹣", "－"):
@@ -133,11 +171,11 @@ def normalize_date(source: str) -> date | NormalizedDate:
     dmy_match = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", value)
     if dmy_match:
         first, second, year = map(int, dmy_match.groups())
-        if first <= 12 and second <= 12:
+        if first <= 12 and second <= 12 and day_first is None:
             return NormalizedDate(None, True, f"Ambiguous date {source!r}: day/month order is unclear.")
-        if first > 12 and second <= 12:
+        if day_first is True or (first > 12 and second <= 12):
             day, month = first, second
-        elif second > 12 and first <= 12:
+        elif day_first is False or (second > 12 and first <= 12):
             month, day = first, second
         else:
             return NormalizedDate(None, True, f"Invalid or ambiguous date {source!r}.")
