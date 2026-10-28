@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from core.extraction import extract_bank_statement
+from core.normalization import normalize_amount, normalize_date, normalized_match_key
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "held_out"
@@ -41,7 +42,11 @@ def compare_rows(actual_rows, expected_rows):
     "separate_columns_headerless_page2",
     "iso_dot_decimal",
     "dotted_two_digit_year",
-    pytest.param("arabic_rtl", marks=pytest.mark.xfail(strict=True, reason="Arabic table headers are not recognized by the current parser")),
+    "arabic_rtl",
+    "arabic_headers_western",
+    "arabic_headers_indic",
+    "arabic_mixed_ltr",
+    "arabic_rtl_columns",
     "parentheses_negative",
     "no_balances",
 ])
@@ -90,3 +95,29 @@ def test_no_opening_or_closing_balance_is_not_a_balance_failure_or_pass():
     assert result.status == "accepted"
     assert len(result.transactions) == 3
     assert result.balance_check is None
+
+
+def test_arabic_match_key_normalizes_diacritics_without_changing_source_text():
+    original = "اَلْعَرَبِيَّة"
+
+    assert normalized_match_key(original) == normalized_match_key("العربية")
+    assert original == "اَلْعَرَبِيَّة"
+
+
+def test_eastern_arabic_digits_and_separators_normalize_only_as_numeric_values():
+    amount = normalize_amount("−۱٬۱۴۹٫۴۷")
+    date = normalize_date("۲۵/۰۳/۲۰۲۶", day_first=True)
+
+    assert amount == Decimal("-1149.47")
+    assert date.isoformat() == "2026-03-25"
+
+
+def test_ambiguous_arabic_text_order_is_preserved_and_flagged():
+    expected = expected_data("arabic_uncertain_order")
+    result = extract_bank_statement(FIXTURES / "arabic_uncertain_order.pdf")
+
+    assert result.status == expected["status"]
+    assert compare_rows(result.transactions, expected["transactions"]) == []
+    assert result.report.rows_flagged == 3
+    assert result.report.rows_uncertain == 3
+    assert all(row.uncertainty_reasons == ("text_order",) for row in result.transactions)

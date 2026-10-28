@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+import json
 from pathlib import Path
 import re
 import unicodedata
@@ -25,6 +26,15 @@ from core.validation import BalanceValidation, validate_balance
 
 MIN_STATEMENT_ROWS = 3
 MIN_TEXT_COVERAGE = 0.0001
+_DIGIT_TRANSLATION = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_HEADER_SYNONYMS = json.loads((Path(__file__).parent / "config" / "header_synonyms.json").read_text(encoding="utf-8"))
+_HEADER_LOOKUP: dict[str, str] = {}
+for _header_field, _aliases in _HEADER_SYNONYMS.items():
+    for _alias in _aliases:
+        _token = re.sub(r"[^\w/]", "", unicodedata.normalize("NFKC", _alias).casefold(), flags=re.UNICODE)
+        _HEADER_LOOKUP[_token] = _header_field
+        if any("\u0600" <= char <= "\u08ff" for char in _token):
+            _HEADER_LOOKUP[_token[::-1]] = _header_field
 
 
 @dataclass(frozen=True)
@@ -229,8 +239,11 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 )
                 if date_warning:
                     warnings.append(f"Page {page_number}: uncertain transaction date.")
-                description = _logical_cell_text(cell_words.get("description", []))
+                description, text_order_uncertain = _logical_cell_text(cell_words.get("description", []))
                 uncertainty_reasons: set[str] = set()
+                if text_order_uncertain:
+                    uncertainty_reasons.add("text_order")
+                    warnings.append("Uncertain Arabic text order; source text was preserved and the row flagged.")
                 if date_uncertain:
                     uncertainty_reasons.add(_date_reason(date_word["text"], date_warning))
                 debit, debit_uncertain = _parse_optional_money(cell_words.get("debit", []), warnings, "debit", amount_locale)
@@ -275,8 +288,8 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     uncertainty_reasons=tuple(sorted(uncertainty_reasons)),
                     branch=_cell_text(cell_words.get("branch", [])) or None,
                 )
-                uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain
-                page_rows.append((transaction, ambiguous or amount_uncertain, uncertain))
+                uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain or text_order_uncertain
+                page_rows.append((transaction, ambiguous or amount_uncertain or text_order_uncertain, uncertain))
 
             for transaction, flagged, uncertain in page_rows:
                 transactions.append(transaction)
@@ -361,41 +374,14 @@ def _group_lines(words: Sequence[dict[str, Any]], tolerance: float = 3.0) -> lis
 
 
 def _header_tokens(text: str) -> str:
-    return re.sub(r"[^a-z0-9/]", "", text.casefold())
+    normalized = unicodedata.normalize("NFKC", str(text)).casefold()
+    normalized = re.sub(r"[\u064b-\u065f\u0670\u06d6-\u06ed]", "", normalized)
+    return re.sub(r"[^\w/]", "", normalized, flags=re.UNICODE)
 
 
 def _canonical_header(text: str) -> str | None:
     token = _header_tokens(text)
-    return {
-        "a/n": "source_index",
-        "an": "source_index",
-        "date": "date",
-        "transactiondate": "date",
-        "bookingdate": "date",
-        "description": "description",
-        "reason": "description",
-        "narrative": "description",
-        "details": "description",
-        "memo": "description",
-        "transaction": "description",
-        "debit": "debit",
-        "withdrawal": "debit",
-        "credit": "credit",
-        "deposit": "credit",
-        "debit/credit": "amount",
-        "credit/debit": "amount",
-        "amount": "amount",
-        "debitcredit": "amount",
-        "balance": "balance",
-        "runningbalance": "balance",
-        "branch": "branch",
-        "valeur": "value_date",
-        "valuedate": "value_date",
-        "transactionnumber": "transaction_number",
-        "transactionid": "transaction_number",
-        "reference": "transaction_number",
-        "number": "transaction_number",
-    }.get(token)
+    return _HEADER_LOOKUP.get(token)
 
 
 def _header_fields(line: Sequence[dict[str, Any]]) -> list[tuple[str, float]]:
@@ -403,22 +389,19 @@ def _header_fields(line: Sequence[dict[str, Any]]) -> list[tuple[str, float]]:
     found: list[tuple[str, float]] = []
     index = 0
     while index < len(words):
-        word = words[index]
-        token = _header_tokens(word["text"])
-        if token == "transaction" and index + 1 < len(words) and _header_tokens(words[index + 1]["text"]) == "number":
-            next_word = words[index + 1]
-            found.append(("transaction_number", (word["x0"] + next_word["x1"]) / 2))
-            index += 2
-            continue
-        if token == "value" and index + 1 < len(words) and _header_tokens(words[index + 1]["text"]) == "date":
-            next_word = words[index + 1]
-            found.append(("value_date", (word["x0"] + next_word["x1"]) / 2))
-            index += 2
-            continue
-        field = _canonical_header(word["text"])
-        if field:
-            found.append((field, (word["x0"] + word["x1"]) / 2))
-        index += 1
+        matched = False
+        for size in (3, 2, 1):
+            if index + size > len(words):
+                continue
+            span = words[index:index + size]
+            field = _canonical_header("".join(word["text"] for word in span))
+            if field:
+                found.append((field, (span[0]["x0"] + span[-1]["x1"]) / 2))
+                index += size
+                matched = True
+                break
+        if not matched:
+            index += 1
     return found
 
 
@@ -503,7 +486,7 @@ def _row_y_edges(anchor_words: Sequence[dict[str, Any]]) -> list[float]:
 
 
 def _looks_like_date(text: str) -> bool:
-    value = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    value = _normalize_dash_variants(text.translate(_DIGIT_TRANSLATION))
     return bool(re.fullmatch(r"(?:\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2}[-/.]\d{1,2})", value))
 
 
@@ -520,7 +503,7 @@ def _normalize_dash_variants(value: str) -> str:
 def _infer_day_first(values: Sequence[str]) -> bool | None:
     observed: set[bool] = set()
     for value in values:
-        normalized = _normalize_dash_variants(value.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+        normalized = _normalize_dash_variants(value.translate(_DIGIT_TRANSLATION))
         match = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](?:\d{2}|\d{4})", normalized)
         if not match:
             continue
@@ -542,12 +525,12 @@ def _infer_amount_locale(values: Sequence[str]) -> str | None:
 
 
 def _is_yearless_date(text: str) -> bool:
-    normalized = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    normalized = _normalize_dash_variants(text.translate(_DIGIT_TRANSLATION))
     return bool(re.fullmatch(r"\d{1,2}[/.-]\d{1,2}", normalized))
 
 
 def _date_reason(text: str, warning: str | None) -> str:
-    normalized = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    normalized = _normalize_dash_variants(text.translate(_DIGIT_TRANSLATION))
     return "year_uncertain" if _is_yearless_date(text) or re.fullmatch(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2}", normalized) else "date_format"
 
 
@@ -569,7 +552,7 @@ def _parse_statement_period(text: str):
 def _resolve_yearless_date(text: str, period):
     if period is None:
         return None
-    normalized = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+    normalized = text.translate(_DIGIT_TRANSLATION)
     match = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})", _normalize_dash_variants(normalized))
     if not match:
         return None
@@ -591,7 +574,7 @@ def _resolve_yearless_date(text: str, period):
 def _resolve_two_digit_year_date(text: str, period):
     if period is None:
         return None
-    normalized = _normalize_dash_variants(text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
+    normalized = _normalize_dash_variants(text.translate(_DIGIT_TRANSLATION))
     match = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{2})", normalized)
     if not match:
         return None
@@ -622,12 +605,13 @@ def _parse_date_word(
     if two_digit_year is not None:
         return two_digit_year, False, None
     normalized = _normalize_dash_variants(text)
-    normalized_digits = normalized.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
-    # Some PDF bidi encodings reverse the order of Arabic-Indic ISO date
-    # components. Restore component order while keeping digit runs unchanged.
-    if any("٠" <= char <= "٩" for char in text) and re.fullmatch(r"\d{1,2}-\d{1,2}-\d{4}", normalized_digits):
-        pieces = normalized_digits.split("-")
-        normalized_digits = "-".join([pieces[2], pieces[1], pieces[0]])
+    normalized_digits = normalized.translate(_DIGIT_TRANSLATION)
+    has_arabic_digits = any("٠" <= char <= "٩" or "۰" <= char <= "۹" for char in text)
+    if has_arabic_digits and re.fullmatch(r"\d{1,2}-\d{1,2}-\d{4}", normalized_digits):
+        # With RTL Arabic-Indic numerals, bidi rendering reverses the three
+        # hyphen-separated numeric runs; restore their logical component order.
+        parts = normalized_digits.split("-")
+        normalized_digits = "-".join((parts[2], parts[1], parts[0]))
     parsed = normalize_date(normalized_digits, day_first=day_first)
     if isinstance(parsed, NormalizedDate):
         return normalized_digits, parsed.uncertain, parsed.warning
@@ -638,9 +622,9 @@ def _is_arabic(text: str) -> bool:
     return any("\u0600" <= char <= "\u06ff" or "\ufb50" <= char <= "\ufeff" for char in text)
 
 
-def _logical_cell_text(words: Sequence[dict[str, Any]]) -> str:
+def _logical_cell_text(words: Sequence[dict[str, Any]]) -> tuple[str, bool]:
     if not words:
-        return ""
+        return "", False
     ordered = sorted(words, key=lambda word: (word["top"], word["x0"]))
     ordered = [word for word in ordered if word["text"].casefold() != "(continued)"]
     lines: list[list[dict[str, Any]]] = []
@@ -660,7 +644,17 @@ def _logical_cell_text(words: Sequence[dict[str, Any]]) -> str:
         prior_tokens.extend(tokens)
 
     if not any(_is_arabic(word["text"]) for word in ordered):
-        return " ".join(unicodedata.normalize("NFKC", word["text"]) for word in ordered).strip()
+        return " ".join(unicodedata.normalize("NFKC", word["text"]) for word in ordered).strip(), False
+
+    has_visual_arabic = any(
+        any("\ufb50" <= char <= "\ufdff" or "\ufe70" <= char <= "\ufeff" for char in word["text"])
+        for word in ordered
+    )
+    if not has_visual_arabic:
+        # Base Arabic glyphs do not tell us whether the PDF encoded logical
+        # Unicode or pre-reversed visual order. Preserve extracted order and
+        # flag it instead of silently reversing it.
+        return " ".join(unicodedata.normalize("NFKC", word["text"]) for word in ordered).strip(), True
 
     runs: list[tuple[bool, list[dict[str, Any]]]] = []
     for word in ordered:
@@ -672,10 +666,32 @@ def _logical_cell_text(words: Sequence[dict[str, Any]]) -> str:
     logical_parts: list[str] = []
     for rtl_word, run_words in reversed(runs):
         if rtl_word:
-            logical_parts.extend(unicodedata.normalize("NFKC", word["text"][::-1]) for word in reversed(run_words))
+            logical_parts.extend(_logicalize_visual_arabic_word(word["text"]) for word in reversed(run_words))
         else:
             logical_parts.extend(unicodedata.normalize("NFKC", word["text"]) for word in run_words)
-    return " ".join(logical_parts).strip()
+    return " ".join(logical_parts).strip(), False
+
+
+def _logicalize_visual_arabic_word(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text)
+    parts: list[str] = []
+    run: list[str] = []
+    rtl_run: bool | None = None
+    for char in normalized:
+        bidi = unicodedata.bidirectional(char)
+        is_rtl = bidi in {"R", "AL", "NSM"}
+        if rtl_run is None or is_rtl == rtl_run:
+            run.append(char)
+            rtl_run = is_rtl
+        else:
+            part = "".join(run)
+            parts.append(part[::-1] if rtl_run else part)
+            run = [char]
+            rtl_run = is_rtl
+    if run:
+        part = "".join(run)
+        parts.append(part[::-1] if rtl_run else part)
+    return "".join(parts)
 
 
 def _cell_text(words: Sequence[dict[str, Any]]) -> str:

@@ -25,3 +25,6 @@ addopts = "-ra"
 
 [tool.setuptools]
 packages = ["core"]
+
+[tool.setuptools.package-data]
+core = ["config/*.json"]

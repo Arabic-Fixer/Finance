@@ -1,0 +1,12 @@
+{
+  "source_index": ["a/n", "an", "رقم", "رقم الحركة"],
+  "date": ["date", "transaction date", "booking date", "التاريخ", "تاريخ", "تاريخ الحركة"],
+  "description": ["description", "reason", "narrative", "details", "memo", "transaction", "الوصف", "البيان", "تفاصيل", "الشرح", "الحركة"],
+  "debit": ["debit", "withdrawal", "مدين", "المدين"],
+  "credit": ["credit", "deposit", "دائن", "الدائن"],
+  "amount": ["amount", "debit/credit", "credit/debit", "المبلغ", "مدين/دائن", "دائن/مدين", "المبلغ المدين/الدائن"],
+  "balance": ["balance", "running balance", "الرصيد", "رصيد"],
+  "branch": ["branch", "الفرع"],
+  "value_date": ["value date", "valeur", "تاريخ القيمة", "القيمة تاريخ", "تاريخ الاستحقاق"],
+  "transaction_number": ["transaction number", "transaction id", "reference", "number", "رقم العملية", "رقم المعاملة"]
+}

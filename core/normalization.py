@@ -28,7 +28,7 @@ class LedgerAmount:
     warning: str | None = None
 
 
-_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _ARABIC_MINUS = "−"
 _ARABIC_DECIMAL = "٫"
 _ARABIC_GROUP = "٬"
@@ -185,10 +185,16 @@ _GREEK_CONFUSABLES = str.maketrans({
     "Ρ": "p", "Τ": "t", "Υ": "y", "Χ": "x", "Ν": "v",
 })
 
+_ARABIC_KEY_VARIANTS = str.maketrans({
+    "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ؤ": "و", "ئ": "ي", "ـ": "",
+})
+_ARABIC_DIACRITICS = re.compile(r"[\u064b-\u065f\u0670\u06d6-\u06ed]")
+
 
 def normalized_match_key(text: str) -> str:
     """Create a comparison key while leaving source text untouched elsewhere."""
     normalized = unicodedata.normalize("NFKC", str(text)).casefold().translate(_GREEK_CONFUSABLES)
+    normalized = _ARABIC_DIACRITICS.sub("", normalized).translate(_ARABIC_KEY_VARIANTS)
     return " ".join(normalized.split())
 
 
