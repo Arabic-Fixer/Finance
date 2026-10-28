@@ -16,7 +16,7 @@ from collections import Counter
 import pdfplumber
 
 from core.extraction import extract_bank_statement
-from core.extraction import _canonical_header, _find_header, _group_lines
+from core.extraction import _find_header, _group_lines
 from core.validation import MoneyAmount, validate_balance
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,21 +30,9 @@ def detected_column_order(pdf_path: Path) -> str:
         with pdfplumber.open(str(pdf_path)) as pdf:
             for page in pdf.pages:
                 words = page.extract_words(x_tolerance=2, y_tolerance=3, keep_blank_chars=False, use_text_flow=False)
-                for line in _group_lines(words):
-                    line_words = sorted(line, key=lambda word: word["x0"])
-                    text = " ".join(word["text"] for word in line_words)
-                    normalized = text.casefold()
-                    if "a/n" in normalized and "reason" in normalized and "transaction" in normalized and "date" in normalized:
-                        return "A/N | Date | Reason | Branch | Valeur | Transaction Number | Amount (EUR, D/C suffix)"
-                    if "debit/credit" in normalized and "value date" in normalized and "transaction" in normalized:
-                        return "Date | Transaction | Debit/Credit | Value Date"
-                    if "transfer date" in normalized and "total amount" in normalized:
-                        return "Job card | Type | Transfer/Payment date | Total amount | Job status"
-                    found = [(word["x0"], _canonical_header(word["text"])) for word in line_words]
-                    labels = [(x, label) for x, label in found if label]
-                    names = {label for _x, label in labels}
-                    if "date" in names and ("amount" in names or "debit" in names or "credit" in names):
-                        return " | ".join(label for _x, label in sorted(labels))
+                found = _find_header(_group_lines(words))
+                if found:
+                    return " | ".join(field for field, _center in found[0])
     except Exception:
         return "undetected"
     return "undetected"

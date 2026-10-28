@@ -285,9 +285,12 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
             warnings.append("Image-only PDF detected; scanned documents are not supported and were rejected.")
 
     if structure_rows_with_amount < MIN_STATEMENT_ROWS:
-        warnings.append(
-            "Unsupported document type: no repeated transaction table with date and amount columns was detected."
-        )
+        if pages_with_words == 0:
+            warnings = [warning for warning in warnings if "image-only" in warning.casefold()]
+            if not warnings:
+                warnings.append("Unsupported document type: no repeated transaction table with a date and amount column was detected.")
+        else:
+            warnings = ["Unsupported document type: no repeated transaction table with a date and amount column was detected."]
         return ExtractionResult(
             transactions=[],
             warnings=warnings,
@@ -320,7 +323,6 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
 
 
 def _empty_result(warnings: list[str]) -> ExtractionResult:
-    warnings.append("Unsupported document type: no readable transaction table was available.")
     return ExtractionResult(
         [], warnings, None, None, ProcessingReport(rows=[]), status="unsupported_document_type"
     )

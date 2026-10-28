@@ -19,6 +19,7 @@ def test_non_statement_documents_are_rejected_without_partial_rows(name):
     assert result.transactions == []
     assert result.report.rows_extracted == expected["rows_extracted"]
     assert any(expected["warning_contains"] in warning.casefold() for warning in result.warnings)
+    assert len(result.warnings) == 1
 
 
 def test_valid_layout_a_and_layout_b_fixtures_remain_accepted():
