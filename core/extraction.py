@@ -291,7 +291,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     branch=_cell_text(cell_words.get("branch", [])) or None,
                 )
                 uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain or text_order_uncertain
-                page_rows.append((transaction, ambiguous or amount_uncertain or text_order_uncertain, uncertain))
+                page_rows.append((transaction, ambiguous or date_uncertain or value_date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or text_order_uncertain, uncertain))
 
             for transaction, flagged, uncertain in page_rows:
                 transactions.append(transaction)
