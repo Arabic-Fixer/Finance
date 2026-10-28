@@ -2,7 +2,7 @@
 
 ## Read first
 
-Read [`AGENTS.md`](AGENTS.md), [`SPEC.md`](SPEC.md), [`BUILD_PLAN.md`](BUILD_PLAN.md), and [`ACCEPTANCE.md`](ACCEPTANCE.md) before repository work. [`ORCHESTRATOR_HANDOFF.md`](ORCHESTRATOR_HANDOFF.md) exists for an orchestrating agent; read it when coordinating work across tasks or agents.
+Read [`AGENTS.md`](AGENTS.md), [`SPEC.md`](SPEC.md), [`BUILD_PLAN.md`](BUILD_PLAN.md), and [`ACCEPTANCE.md`](ACCEPTANCE.md) before repository work.
 
 ## Rules pointer
 
@@ -11,23 +11,24 @@ Read [`AGENTS.md`](AGENTS.md), [`SPEC.md`](SPEC.md), [`BUILD_PLAN.md`](BUILD_PLA
 ## Last verified
 
 - Date: 2026-10-28.
-- Code `HEAD` verified: `a5393b5557a9db0843310e957c66d275725ef99c`.
-- Full suite: **146 passed, 1 failed** with `.venv/bin/python -m pytest -q`. The failure is `tests/test_layout_a_contracts.py::test_document_proven_european_locale_resolves_thousands_amount`.
-- Sanitized sample check: `scripts/check_samples.py` reported `138/0/0`, `101/1/0`, `0/0/0` (extracted/flagged/uncertain).
-- The suite and sample check were run against the working tree, which contains uncommitted changes; only `HEAD` above is committed.
-- Not verified: a clean-checkout run, focused tests after the approved trailing-text design, or the approved design itself.
+- Code `HEAD` verified: `0fe7c9a174fdc4b285792f1b5e89050e253c8b03`.
+- Full suite at clean `HEAD`: **145 passed, 0 failed** with `.venv/bin/python -m pytest -q`.
+- Sanitized sample check at clean `HEAD`: `.venv/bin/python scripts/check_samples.py` reported `138/0/0`, `101/1/0`, `0/0/0` (extracted/flagged/uncertain).
+- The clean worktree used for verification was removed. The current checkout has uncommitted changes; see **In flight**.
+- Not verified: behavior after the trailing-text design is implemented.
 
 ## Current state
 
 The project is a headless Python package. Milestone 1 supports generic statement extraction, normalization, Decimal balance checks, reporting, structural rejection, and `needs_ocr` status handling. Milestone 2 task 1 public masking types and contract tests exist; do not start task 2 without a request.
 
-The working tree contains uncommitted changes in `ACCEPTANCE.md`, `core/extraction.py`, `tests/held_out_generality_report.md`, `tests/make_generality_hardening_fixtures.py`, `tests/test_generality_hardening.py`, and synthetic files under `tests/fixtures/generality_hardening/`. No files under `tests/samples/` may be edited or committed.
 
 ## In flight
 
+**Uncommitted work:** `ACCEPTANCE.md`, `core/extraction.py`, `tests/held_out_generality_report.md`, `tests/make_generality_hardening_fixtures.py`, `tests/test_generality_hardening.py`, and synthetic files under `tests/fixtures/generality_hardening/`. The current working-tree suite is **146 passed, 1 failed**; `scripts/check_samples.py` reports **138/0/0, 101/1/0, 0/0/0**. The failure is `tests/test_layout_a_contracts.py::test_document_proven_european_locale_resolves_thousands_amount`.
+
 The product owner approved a trailing-text design on 2026-10-28: preserve description-only lines below the final transaction in a non-repr `Transaction.trailing_text` field, flag the row with `trailing_text`, and do not append those lines to the description or mark them uncertain. The content-free warning counts captured lines. The unanchored numeric-footer handling and recognized-footer exclusions remain in scope.
 
-Implementation is stopped because committed assertion `tests/test_generality_hardening.py:122` requires the final description to grow. The approved design requires the description to remain unchanged. The assertion has not been edited. The working-tree parser/test changes are uncommitted and the latest full suite has one failure; review those changes before proceeding.
+Implementation is stopped because committed assertion `tests/test_generality_hardening.py:122` requires the final description to grow. The approved design requires the description to remain unchanged. The assertion has not been edited. The relaxed `16 pt` / `1.75x` constants in the uncommitted changes must not be committed.
 
 ## Decisions pending
 

@@ -25,6 +25,7 @@ The product specification's roadmap starts with the bilingual web foundation. Th
 - Balance validation must explain a failed check. A passing balance check must carry a clear note that it does not prove every transaction was extracted correctly.
 - Never put document content in logs, traces, errors, analytics, or committed fixtures. Use synthetic data and opaque identifiers where identifiers are needed.
 - Record assumptions and unresolved requirements in documentation; ask the product owner or state the assumption rather than guessing.
+- Repository documentation is the single source of truth for coding agents. Do not read, create, edit, or reference orchestration notes kept outside the repository (for example, any `ORCHESTRATOR_*` file).
 
 ## How to run tests
 
