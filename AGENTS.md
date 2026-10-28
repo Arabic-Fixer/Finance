@@ -46,3 +46,16 @@ Milestone 1 must configure a reproducible Python environment and pytest command.
 4. No external AI API calls anywhere in the codebase.
 5. Every output reports rows extracted / flagged / uncertain.
 6. If something is ambiguous, state your assumption or ask the product owner; do not guess.
+
+## Session close protocol
+
+At the end of every task, before the final commit, update `HANDOFF.md` to:
+
+1. Refresh the **Last verified** block with the date, the code `HEAD` commit hash verified, the full-suite result and exact command used, and sanitized sample counts from `scripts/check_samples.py` whenever extraction changed.
+2. Refresh **In flight** and **Next step**, including uncommitted changes, stopped work, and unanswered decisions.
+3. Record every product-owner decision given during the task in the relevant plan, `ACCEPTANCE.md`, or `HANDOFF.md`, with its date. Record every approved change to a committed assertion.
+4. List open questions that need the product owner.
+5. Include no document content: report counts, row indices, hashes, and file paths only.
+6. State what was not verified or run.
+
+Commit this handoff update with the task work, or as its own documentation commit. Keep `HANDOFF.md` concise and agent-neutral; use `ACCEPTANCE.md` or the relevant plan for detail.

@@ -1,58 +1,46 @@
-# AI Privacy Toolbox — Agent Handoff
+# Agent Handoff
 
 ## Read first
 
-Before changing the repository, read [`AGENTS.md`](AGENTS.md), [`SPEC.md`](SPEC.md), and [`BUILD_PLAN.md`](BUILD_PLAN.md). `AGENTS.md` contains binding privacy, financial-integrity, and implementation rules. The user's approved order remains: headless core first; later masking/review, CSV/Excel and exports, API/queue/temp storage, bilingual RTL frontend, then beta hardening.
+Read [`AGENTS.md`](AGENTS.md), [`SPEC.md`](SPEC.md), [`BUILD_PLAN.md`](BUILD_PLAN.md), and [`ACCEPTANCE.md`](ACCEPTANCE.md) before repository work. [`ORCHESTRATOR_HANDOFF.md`](ORCHESTRATOR_HANDOFF.md) exists for an orchestrating agent; read it when coordinating work across tasks or agents.
 
-## Current repository state
+## Rules pointer
 
-This is currently a headless Python package. The core lives in `core/` and provides:
+[`AGENTS.md`](AGENTS.md) is the source of truth for project scope, privacy, financial integrity, testing, licensing, and the session close protocol. Preserve committed assertions, use synthetic fixtures, and ask or record an assumption when requirements are ambiguous.
 
-- Normalization for dates, Arabic-Indic digits, locale separators and signs, with ambiguous interpretations surfaced as uncertainty.
-- Decimal-based balance validation with an exact difference and a note that a passing check does not prove completeness.
-- Separate extracted, flagged and uncertain counts; flagged and uncertain can overlap.
-- PDF extraction using `pdfplumber` (MIT). Do not add PyMuPDF (AGPL) without the user's licensing approval.
-- Structural rejection for unsupported documents and a `needs_ocr` result for image-only PDFs. OCR is not implemented.
-- English and Arabic header synonyms in `core/config/header_synonyms.json`, RTL text handling, and uncertainty warnings when text order is ambiguous.
-- Generic Layout A ledger and Layout B statement support, plus unsupported-document rejection (Layout C).
+## Last verified
 
-The latest tracked commit shown at handoff is `6c87954` (`Cover OCR page mixes and Arabic text order`). The last full-suite result reported in the conversation was **111 passed** after that commit. Do not treat this as a fresh test run; run the suite before relying on it.
+- Date: 2026-10-28.
+- Code `HEAD` verified: `a5393b5557a9db0843310e957c66d275725ef99c`.
+- Full suite: **146 passed, 1 failed** with `.venv/bin/python -m pytest -q`. The failure is `tests/test_layout_a_contracts.py::test_document_proven_european_locale_resolves_thousands_amount`.
+- Sanitized sample check: `scripts/check_samples.py` reported `138/0/0`, `101/1/0`, `0/0/0` (extracted/flagged/uncertain).
+- The suite and sample check were run against the working tree, which contains uncommitted changes; only `HEAD` above is committed.
+- Not verified: a clean-checkout run, focused tests after the approved trailing-text design, or the approved design itself.
 
-The real PDFs in `tests/samples/` are local-only and gitignored. Never edit them, copy their contents into fixtures or logs, or print sample descriptions, names, identifiers, dates, or amounts. The local sample checker is `scripts/check_samples.py`; keep its output sanitized. Synthetic regression fixtures belong in `tests/fixtures/` and must use invented data only.
+## Current state
 
-## Supported layout behavior
+The project is a headless Python package. Milestone 1 supports generic statement extraction, normalization, Decimal balance checks, reporting, structural rejection, and `needs_ocr` status handling. Milestone 2 task 1 public masking types and contract tests exist; do not start task 2 without a request.
 
-- **Layout A, ledger:** header-based mapping for columns including A/N, date, reason, branch, value, transaction number and a European amount with trailing D/C. Rows are newest-first, preserve source sequence indices, and may have no running balance. Document-level date/locale inference is not carried across documents. Ambiguous values remain flagged. Sequence gaps/duplicates and balance differences are reported.
-- **Layout B, statement:** header-based date/transaction/optional branch/signed-amount/value-date mapping. Yearless dates use the statement period; unresolved years are flagged. Carried-forward and brought-forward lines are excluded from transactions and compared. Wrapped descriptions are joined.
-- **Layout C, unsupported structure:** requires a repeated transaction table with date and amount structure. No partial rows may be emitted for unsupported documents. Image-only PDFs return `needs_ocr` with zero rows; a mixed text/image document must be marked incomplete, never as a passing balance check.
+The working tree contains uncommitted changes in `ACCEPTANCE.md`, `core/extraction.py`, `tests/held_out_generality_report.md`, `tests/make_generality_hardening_fixtures.py`, `tests/test_generality_hardening.py`, and synthetic files under `tests/fixtures/generality_hardening/`. No files under `tests/samples/` may be edited or committed.
 
-Held-out synthetic fixtures and the current regression suite are in `tests/fixtures/` and `tests/`. The held-out report is `tests/held_out_generality_report.md`. Do not weaken existing assertions to make a parser change pass.
+## In flight
 
-## Environment and tests
+The product owner approved a trailing-text design on 2026-10-28: preserve description-only lines below the final transaction in a non-repr `Transaction.trailing_text` field, flag the row with `trailing_text`, and do not append those lines to the description or mark them uncertain. The content-free warning counts captured lines. The unanchored numeric-footer handling and recognized-footer exclusions remain in scope.
 
-The project requires Python **3.11 or newer**; the available project environment has Python 3.12. Dependencies are in `pyproject.toml`.
+Implementation is stopped because committed assertion `tests/test_generality_hardening.py:122` requires the final description to grow. The approved design requires the description to remain unchanged. The assertion has not been edited. The working-tree parser/test changes are uncommitted and the latest full suite has one failure; review those changes before proceeding.
 
-```sh
-.venv/bin/python -m pytest
-```
+## Decisions pending
 
-To regenerate synthetic fixtures, use the applicable `tests/make_*.py` generator. Review its expected JSON and run focused tests plus the full suite after parser changes. The sample PDFs remain untracked and should never be used as committed fixtures.
+- Product-owner direction is needed on whether the committed assertion at `tests/test_generality_hardening.py:122` may be changed to test the approved `trailing_text` contract.
+- No other unanswered product-owner decision is recorded here.
 
-## Local spot-check artifact
+## Next step
 
-A local-only spot-check utility for sample_2 is in the gitignored `tests/samples/output/` directory:
+Resolve the assertion conflict explicitly. Then continue test-first with the approved trailing-text design, rerun the full suite and sanitized sample checker, update verification records, and commit only when authorized.
 
-- `spot_check_sample_2.py` selects first/last rows, rows around forward-balance lines, any December/January rows, one wrapped row, then middle-of-page rows until there are at least 12.
-- `build_spot_check.mjs` creates the workbook using the bundled `@oai/artifact-tool` runtime.
-- `spot_check_sample_2.xlsx` is the generated sheet. It includes page number, global row index, normalized date, signed amount, value date, year status and selection criterion.
+## Do not do
 
-The utility is local-only and ignored by Git. It derives values from the sample PDF and must not be committed or printed. Its current sample-specific count summary was: 1 first row, 1 last row, 4 rows around the forward line, no December/January rows, 1 wrapped-description row, 1 page break, 1 wrapped row found, 6 added middle-page rows, 12 total sheet rows. These are observations of the local sample, not parser guarantees.
-
-## Working rules for the next agent
-
-- Do not begin a new feature until the user requests it; the current approved parser work is Layout C plus Arabic/OCR edge coverage.
-- Use test-first changes and preserve all existing test assertions. If a test appears wrong, stop and explain before changing it.
-- Keep changes small and commit only when the user asks for commits or the active instruction requires one. Never commit anything under `tests/samples/`.
-- Do not add UI, API, queue, database, authentication, payments, OCR, or external AI calls without explicit authorization.
-- Use `Decimal` for all monetary logic. Never silently alter, infer, or discard an uncertain financial value.
-- Do not expose document contents in terminal output, logs, fixtures, comments, commit messages or reports. State assumptions or ask when requirements are ambiguous.
+- Never read out, print, log, copy, or commit real document content; do not edit or commit anything under `tests/samples/`.
+- Do not add external AI calls, OCR, UI, API, database, queue, authentication, or payment functionality without explicit approval.
+- Do not use floats for money or silently change, infer, or drop uncertain financial values.
+- Do not weaken committed assertions. Stop and explain if an assertion conflicts with requested behavior.
