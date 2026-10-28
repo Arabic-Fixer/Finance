@@ -53,17 +53,20 @@ class ReviewAction(StrEnum):
     MERGE = "merge"
 
 
-def _enum_value(enum_type: type[StrEnum], value: StrEnum | str) -> StrEnum:
+_INVALID_ENUM_VALUE = object()
+
+
+def _enum_value(enum_type: type[StrEnum], value: StrEnum | str) -> StrEnum | object:
     try:
         return enum_type(value)
     except (TypeError, ValueError):
-        raise ValueError("Invalid categorical value.") from None
+        # Return normally so this helper's frame and the original conversion
+        # exception are not retained by a later validation traceback.
+        return _INVALID_ENUM_VALUE
 
 
-def _require_nonempty(value: str, message: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(message)
-    return value
+def _is_nonempty(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _safe_repr(instance: object) -> str:
@@ -100,13 +103,19 @@ class DocumentField(_SafePublicModel):
         row_index: int | None = None,
         field_name: str | None = None,
     ) -> None:
-        self._field_id = _require_nonempty(field_id, "Field path must be non-empty.")
+        if not _is_nonempty(field_id):
+            field_id = text = row_index = field_name = None  # type: ignore[assignment]
+            raise ValueError("Field path must be non-empty.")
         if not isinstance(text, str):
+            field_id = text = row_index = field_name = None  # type: ignore[assignment]
             raise TypeError("Field text must be a string.")
         if row_index is not None and (not isinstance(row_index, int) or row_index < 0):
+            field_id = text = row_index = field_name = None  # type: ignore[assignment]
             raise ValueError("Row index must be a non-negative integer.")
         if field_name is not None and not isinstance(field_name, str):
+            field_id = text = row_index = field_name = None  # type: ignore[assignment]
             raise TypeError("Field name must be a string or None.")
+        self._field_id = field_id
         self._text = text
         self._row_index = row_index
         self._field_name = field_name
@@ -154,16 +163,36 @@ class DetectionItem(_SafePublicModel):
         confidence: float | None = None,
         review_state: str = "pending",
     ) -> None:
+        category_value = _enum_value(SensitiveCategory, category)
+        category = None
+        if category_value is _INVALID_ENUM_VALUE:
+            field_id = start = end = match_text = field_length = None  # type: ignore[assignment]
+            suggested_token = method = validation_state = certainty = confidence = review_state = None
+            raise ValueError("Invalid categorical value.")
         if not isinstance(start, int) or not isinstance(end, int) or not isinstance(field_length, int):
+            field_id = start = end = match_text = field_length = None  # type: ignore[assignment]
+            suggested_token = method = validation_state = certainty = confidence = review_state = None
+            category_value = None
             raise ValueError("Detection span is invalid.")
         if not isinstance(match_text, str) or start < 0 or end <= start or end > field_length:
+            field_id = start = end = match_text = field_length = None  # type: ignore[assignment]
+            suggested_token = method = validation_state = certainty = confidence = review_state = None
+            category_value = None
             raise ValueError("Detection span is invalid.")
         if len(match_text) != end - start:
+            field_id = start = end = match_text = field_length = None  # type: ignore[assignment]
+            suggested_token = method = validation_state = certainty = confidence = review_state = None
+            category_value = None
             raise ValueError("Detection span is invalid.")
         self._item_id = new_opaque_id()
         self._entity_id = new_opaque_id()
-        self._category = _enum_value(SensitiveCategory, category)
-        self._field_id = _require_nonempty(field_id, "Field path must be non-empty.")
+        if not _is_nonempty(field_id):
+            field_id = start = end = match_text = field_length = None  # type: ignore[assignment]
+            suggested_token = method = validation_state = certainty = confidence = review_state = None
+            category_value = None
+            raise ValueError("Field path must be non-empty.")
+        self._category = category_value
+        self._field_id = field_id
         self._start = start
         self._end = end
         self._match_text = match_text
@@ -226,16 +255,34 @@ class ReviewDecision(_SafePublicModel):
         replacement: str | None = None,
         related_entity_id: str | None = None,
     ) -> None:
-        self._target_id = _require_nonempty(target_id, "Decision target must be non-empty.")
-        self._action = _enum_value(ReviewAction, action)
-        if self._action is ReviewAction.EDIT and replacement is None:
+        action_value = _enum_value(ReviewAction, action)
+        action = None
+        if not _is_nonempty(target_id):
+            target_id = replacement = related_entity_id = None  # type: ignore[assignment]
+            action_value = None
+            raise ValueError("Decision target must be non-empty.")
+        if action_value is _INVALID_ENUM_VALUE:
+            target_id = replacement = related_entity_id = None  # type: ignore[assignment]
+            action_value = None
+            raise ValueError("Invalid categorical value.")
+        if action_value is ReviewAction.EDIT and replacement is None:
+            target_id = replacement = related_entity_id = None  # type: ignore[assignment]
+            action_value = None
             raise ValueError("Edit decisions require replacement text.")
-        if self._action is not ReviewAction.EDIT and replacement is not None:
+        if action_value is not ReviewAction.EDIT and replacement is not None:
+            target_id = replacement = related_entity_id = None  # type: ignore[assignment]
+            action_value = None
             raise ValueError("Replacement text is only valid for edit decisions.")
         if replacement is not None and not isinstance(replacement, str):
+            target_id = replacement = related_entity_id = None  # type: ignore[assignment]
+            action_value = None
             raise TypeError("Replacement text must be a string.")
         if related_entity_id is not None and not isinstance(related_entity_id, str):
+            target_id = replacement = related_entity_id = None  # type: ignore[assignment]
+            action_value = None
             raise TypeError("Related entity identifier must be a string or None.")
+        self._target_id = target_id
+        self._action = action_value
         self._replacement = replacement
         self._related_entity_id = related_entity_id
 
@@ -263,10 +310,18 @@ class CategoryBulkDecision(_SafePublicModel):
     __slots__ = ("_category", "_action")
 
     def __init__(self, category: SensitiveCategory | str, action: ReviewAction | str = ReviewAction.ACCEPT) -> None:
-        self._category = _enum_value(SensitiveCategory, category)
-        self._action = _enum_value(ReviewAction, action)
-        if self._action is not ReviewAction.ACCEPT:
+        category_value = _enum_value(SensitiveCategory, category)
+        category = None  # type: ignore[assignment]
+        action_value = _enum_value(ReviewAction, action)
+        action = None  # type: ignore[assignment]
+        if category_value is _INVALID_ENUM_VALUE or action_value is _INVALID_ENUM_VALUE:
+            category_value = action_value = None
+            raise ValueError("Invalid categorical value.")
+        if action_value is not ReviewAction.ACCEPT:
+            category_value = action_value = None
             raise ValueError("Category bulk decisions support accept only.")
+        self._category = category_value
+        self._action = action_value
 
     @property
     def category(self) -> SensitiveCategory:
@@ -293,12 +348,20 @@ class ReviewSession(_SafePublicModel):
         detection_items = tuple(detections)
         decision_items = tuple(decisions)
         if any(not isinstance(item, DocumentField) for item in field_items):
+            fields = detections = decisions = None  # type: ignore[assignment]
+            field_items = detection_items = decision_items = None  # type: ignore[assignment]
             raise TypeError("Session fields must be DocumentField values.")
         if len({item.field_id for item in field_items}) != len(field_items):
+            fields = detections = decisions = None  # type: ignore[assignment]
+            field_items = detection_items = decision_items = None  # type: ignore[assignment]
             raise ValueError("Session field paths must be unique.")
         if any(not isinstance(item, DetectionItem) for item in detection_items):
+            fields = detections = decisions = None  # type: ignore[assignment]
+            field_items = detection_items = decision_items = None  # type: ignore[assignment]
             raise TypeError("Session detections must be DetectionItem values.")
         if any(not isinstance(item, ReviewDecision) for item in decision_items):
+            fields = detections = decisions = None  # type: ignore[assignment]
+            field_items = detection_items = decision_items = None  # type: ignore[assignment]
             raise TypeError("Session decisions must be ReviewDecision values.")
         self._session_id = new_opaque_id()
         self._fields = field_items
@@ -350,16 +413,36 @@ class MaskingReport(_SafePublicModel):
     ) -> None:
         allowed = set(self._COUNT_FIELDS)
         if set(counts) - allowed:
+            counts = {}
+            entities_by_category = None
             raise ValueError("Unknown masking report count.")
         values = {name: counts.get(name, 0) for name in self._COUNT_FIELDS}
         for name, value in values.items():
             if not isinstance(value, int) or value < 0:
+                counts = {}
+                values = {}
+                name = value = None
+                entities_by_category = None
                 raise ValueError("Masking report counts must be non-negative integers.")
             setattr(self, name, value)
         categories: dict[str, int] = {}
         for category, count in (entities_by_category or {}).items():
-            category_name = _enum_value(SensitiveCategory, category).value
+            category_name = _enum_value(SensitiveCategory, category)
+            category = None
+            if category_name is _INVALID_ENUM_VALUE:
+                counts = {}
+                values = {}
+                categories.clear()
+                entities_by_category = None
+                count = None
+                raise ValueError("Invalid categorical value.")
             if not isinstance(count, int) or count < 0:
+                counts = {}
+                values = {}
+                categories.clear()
+                entities_by_category = None
+                count = None
+                category_name = None
                 raise ValueError("Masking report counts must be non-negative integers.")
             categories[str(category_name)] = count
         self.entities_by_category = MappingProxyType(categories)
@@ -377,8 +460,12 @@ class MaskedDocument(_SafePublicModel):
     def __init__(self, fields: Iterable[DocumentField], report: MaskingReport) -> None:
         field_items = tuple(fields)
         if any(not isinstance(item, DocumentField) for item in field_items):
+            fields = field_items = None  # type: ignore[assignment]
+            report = None  # type: ignore[assignment]
             raise TypeError("Output fields must be DocumentField values.")
         if not isinstance(report, MaskingReport):
+            fields = field_items = None  # type: ignore[assignment]
+            report = None  # type: ignore[assignment]
             raise TypeError("Output report must be a MaskingReport value.")
         self._fields = field_items
         self._report = report
