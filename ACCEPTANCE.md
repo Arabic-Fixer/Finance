@@ -10,6 +10,8 @@ Run the suite from the repository root with:
 
 Verified during this closeout: **119 passed, 0 failed**.
 
+Run tests with `.venv/bin/python -m pytest` (or `.venv/bin/python -m pytest -q` for quiet output), not system `python3`.
+
 The sanitized real-sample checker completed successfully with extracted/flagged/uncertain counts of **138/0/0**, **101/0/0**, and **0/0/0** for its three inputs. It writes any content-bearing CSV only inside an automatically deleted system temporary directory. The sample files are not modified.
 
 ## Document support
@@ -28,6 +30,8 @@ Extracted, flagged, and uncertain row counts are independent and may overlap. A 
 Money parsing, normalization, and balance arithmetic use `Decimal`; ambiguous extracted monetary cells retain their source text in `Transaction.raw_amounts` while withholding an untrusted numeric value. Balance validation reports an exact difference when checkable and explains failures. A passing balance check does not prove that every transaction was extracted correctly.
 
 ## Known limits and assumptions
+
+**Known limitation:** With deterministic rules and caller-supplied dictionaries only (no NER), unseen personal and organization names are **not detected**. Milestone 2 provides pseudonymization, not anonymization; it must never be described as complete or guaranteed. Milestone 2 task 12 accuracy figures come from a synthetic English/Arabic corpus and are not real-world accuracy. National/tax-ID detection is limited to verified validators (currently only the Saudi national ID/Iqama); candidates for other countries remain uncertain unless and until their validators are verified.
 
 - Only digitally generated PDFs with usable text are supported; scanned-image OCR, CSV/Excel input, and exports beyond the current diagnostic tooling are outside this milestone.
 - Layout support is structural and header-driven, not a promise to support every bank, language variant, or PDF table design.
