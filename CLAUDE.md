@@ -1,1 +1,1 @@
-Read AGENTS.md and HANDOFF.md before doing anything.
+Read AGENTS.md, HANDOFF.md and CLAUDE_HANDOFF.md before doing anything.
