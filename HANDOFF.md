@@ -2,46 +2,60 @@
 
 ## Read first
 
-Read [`AGENTS.md`](AGENTS.md), [`SPEC.md`](SPEC.md), [`BUILD_PLAN.md`](BUILD_PLAN.md), and [`ACCEPTANCE.md`](ACCEPTANCE.md) before repository work.
+Read [`AGENTS.md`](AGENTS.md), [`SPEC.md`](SPEC.md), [`BUILD_PLAN.md`](BUILD_PLAN.md), [`ACCEPTANCE.md`](ACCEPTANCE.md), and [`CLAUDE_HANDOFF.md`](CLAUDE_HANDOFF.md) before repository work. This file is the current source of truth for status and next steps; `CLAUDE_HANDOFF.md` contains the task history and approved trailing-text design.
+
+## Roles
+
+Claude is the orchestrator: it writes prompts, reviews Codex reports, and cannot see the repository. Codex executes repository work. Claude requires evidence in reports: commit hashes, exact commands, clean-worktree results, and `git diff --stat`. Never ask the product owner to paste real statement content.
 
 ## Rules pointer
 
-[`AGENTS.md`](AGENTS.md) is the source of truth for project scope, privacy, financial integrity, testing, licensing, and the session close protocol. Preserve committed assertions, use synthetic fixtures, and ask or record an assumption when requirements are ambiguous.
+[`AGENTS.md`](AGENTS.md) is the source of truth for project scope, privacy, financial integrity, testing, licensing, and session close requirements. No files under `tests/samples/` may be read for output, edited, or committed. Use `Decimal` for money; do not silently alter values or weaken assertions. Do not start Milestone 2 task 2.
 
 ## Last verified
 
-- Date: 2026-10-28.
-- Code `HEAD` verified: `d46ebae4dd99b4c1d6317dea42b34806f7b470f8`.
-- Full suite at clean `HEAD`: **145 passed, 0 failed** with `.venv/bin/python -m pytest -q`.
-- Sanitized sample check at clean `HEAD`: `.venv/bin/python scripts/check_samples.py` with `PYTHONPATH` set to the worktree root reported `138/0/0`, `101/0/0`, `0/0/0` (extracted/flagged/uncertain).
-- The clean worktree used for verification was removed. The current checkout has uncommitted changes; see **In flight**.
-- Not verified: behavior after the trailing-text design is implemented.
+- Date: 2026-10-29.
+- Current `HEAD`: `bdbf85f` (`Add Claude orchestrator handoff`); code is unchanged from verified code commit `d46ebae`.
+- Clean worktree at `d46ebae`: **145 passed, 0 failed** using `.venv/bin/python -m pytest -q`.
+- Clean-worktree sample command: `PYTHONPATH=<worktree-root> .venv/bin/python scripts/check_samples.py`; the guard/source check confirmed the worktree's `core/extraction.py` was imported. Counts (extracted/flagged/uncertain): **138/0/0, 101/0/0, 0/0/0**.
+- No tests were rerun after the two docs-only commits `85eab91` and `bdbf85f`. The approved trailing-text design is not implemented.
 
 ## Current state
 
-The project is a headless Python package. Milestone 1 supports generic statement extraction, normalization, Decimal balance checks, reporting, structural rejection, and `needs_ocr` status handling. Milestone 2 task 1 public masking types and contract tests exist; do not start task 2 without a request.
-
+The project is a headless Python package. Milestone 1 supports statement extraction, normalization, Decimal balance checks, reporting, structural rejection, and `needs_ocr` handling. Milestone 2 task 1 masking types and contract tests exist; task 2 is not started.
 
 ## In flight
 
-**Uncommitted work:** `ACCEPTANCE.md`, `core/extraction.py`, `tests/held_out_generality_report.md`, `tests/make_generality_hardening_fixtures.py`, `tests/test_generality_hardening.py`, and synthetic files under `tests/fixtures/generality_hardening/`. The current working-tree suite is **146 passed, 1 failed**; `scripts/check_samples.py` reports **138/0/0, 101/1/0, 0/0/0**. The failure is `tests/test_layout_a_contracts.py::test_document_proven_european_locale_resolves_thousands_amount`.
+The working tree is clean. The pre-trailing-text WIP is preserved as `stash@{0}`: `pre-trailing-text-design`. Do not drop it. `tests/samples/` remains present and ignored; it was not included in the stash.
 
-The product owner approved a trailing-text design on 2026-10-28: preserve description-only lines below the final transaction in a non-repr `Transaction.trailing_text` field, flag the row with `trailing_text`, and do not append those lines to the description or mark them uncertain. The content-free warning counts captured lines. The unanchored numeric-footer handling and recognized-footer exclusions remain in scope.
+Verified backups:
 
-Implementation is stopped because committed assertion `tests/test_generality_hardening.py:122` requires the final description to grow. The approved design requires the description to remain unchanged. The assertion has not been edited. The relaxed `16 pt` / `1.75x` constants in the uncommitted changes must not be committed.
+- `/Users/amr/Documents/ChatGPT/Ai-Pre-wip-2026-10-29.patch` — 19,383 bytes; `git apply --check` passed against a clean worktree at the patch base.
+- `/Users/amr/Documents/ChatGPT/Ai-Pre-wip-untracked-2026-10-29.tgz` — 5,340 bytes; `tar -tzf` passed and listed 5 paths, none under `tests/samples/`.
+
+The stashed WIP includes the 16 pt alignment tolerance and 1.75x gap ratio; these constants must not be reintroduced. Earlier working-tree verification was **146 passed, 1 failed**, with sample counts **138/0/0, 101/1/0, 0/0/0**. The failing test was `test_document_proven_european_locale_resolves_thousands_amount`; scratch diagnosis traced it to the expanded alignment tolerance, not amount parsing or assignment.
+
+The product owner approved the trailing-text design on 2026-10-28. The full requirements and approved single assertion edit are in `CLAUDE_HANDOFF.md`; perform that task only after restoring/reviewing the checkpoint. Expected final sample counts are **138/0/0, 101/2/0, 0/0/0**. Stop without committing if counts or row-hash expectations differ.
 
 ## Decisions pending
 
-- Product-owner direction is needed on whether the committed assertion at `tests/test_generality_hardening.py:122` may be changed to test the approved `trailing_text` contract.
-- No other unanswered product-owner decision is recorded here.
+- No open decision blocks the approved trailing-text task. Any unexpected sample count or description-hash difference is a stop condition to report to the product owner.
 
 ## Next step
 
-Resolve the assertion conflict explicitly. Then continue test-first with the approved trailing-text design, rerun the full suite and sanitized sample checker, update verification records, and commit only when authorized.
+Claude should prompt Codex to continue from the verified backups and stash, following `CLAUDE_HANDOFF.md` test-first. Codex must report commit hashes, exact commands, clean-worktree verification, sanitized counts, and `git diff --stat` for review.
+
+## Open cleanup items
+
+- Move real samples outside the repository.
+- Change `scripts/check_samples.py` to require a sample directory argument or environment variable, with no default inside the repository.
+- Convert `SPEC.md` from RTF, including its kickoff prompt, to clean Markdown containing only the v1.1 specification.
+- Test statements from other banks using owned or published samples, including one Arabic sample; never ask the user to paste real statement content.
+- Add a Milestone 1 exit checklist.
 
 ## Do not do
 
-- Never read out, print, log, copy, or commit real document content; do not edit or commit anything under `tests/samples/`.
-- Do not add external AI calls, OCR, UI, API, database, queue, authentication, or payment functionality without explicit approval.
-- Do not use floats for money or silently change, infer, or drop uncertain financial values.
-- Do not weaken committed assertions. Stop and explain if an assertion conflicts with requested behavior.
+- Never print, copy, log, or describe sample content; do not touch `tests/samples/`.
+- Do not add dependencies, external AI calls, OCR, UI, API, database, queue, authentication, or payments without explicit approval.
+- Do not use floats for money, silently alter uncertain values, weaken committed assertions, or start Milestone 2 task 2.
+- State what was not verified or run in every handoff update.
