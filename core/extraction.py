@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import InitVar, dataclass, replace
 from datetime import date
 from decimal import Decimal
 import json
+from collections import Counter
 from pathlib import Path
 import re
 import unicodedata
@@ -37,8 +38,12 @@ for _header_field, _aliases in _HEADER_SYNONYMS.items():
             _HEADER_LOOKUP[_token[::-1]] = _header_field
 
 
-@dataclass(frozen=True)
-class Transaction:
+class _TrailingTextSlot:
+    __slots__ = ("_trailing_text",)
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Transaction(_TrailingTextSlot):
     date: str
     description: str
     debit: Decimal | None = None
@@ -52,11 +57,27 @@ class Transaction:
     uncertainty_reasons: tuple[str, ...] = ()
     branch: str | None = None
     raw_amounts: tuple[tuple[str, str], ...] = ()
+    flagged_reasons: tuple[str, ...] = ()
+    trailing_text: InitVar[str | None] = None
+
+    def __post_init__(self, trailing_text: str | None) -> None:
+        object.__setattr__(self, "_trailing_text", trailing_text)
+
+    def __repr__(self) -> str:
+        return "Transaction(<content omitted>)"
+
+    def __reduce_ex__(self, protocol: int) -> object:
+        raise TypeError("Transaction objects cannot be serialized generically.")
 
     @property
     def reason(self) -> str:
         """Layout-neutral alias for the source transaction description."""
         return self.description
+
+
+# InitVar keeps this content out of dataclasses.fields/asdict; the private
+# inherited slot keeps it out of vars() and the generated representation.
+Transaction.trailing_text = property(lambda self: self._trailing_text)  # type: ignore[assignment]
 
 
 @dataclass(frozen=True)
@@ -120,7 +141,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
     forward_mismatches = 0
     statement_period: tuple[Any, Any] | None = None
     structure_rows_with_amount: int = 0
-    unattached_text_line_count = 0
+    trailing_text_line_count = 0
     try:
         document = pdfplumber.open(str(pdf_path))
     except Exception as exc:
@@ -134,15 +155,32 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
         page_rows_data: list[tuple[Any, ...]] = []
         document_date_values: list[str] = []
         document_amount_values: list[str] = []
+        page_inputs = []
+        footer_occurrences: dict[tuple[str, int], set[int]] = {}
         for page_number, page in enumerate(document.pages, start=1):
             words = page.extract_words(x_tolerance=2, y_tolerance=3, keep_blank_chars=False, use_text_flow=False)
-            if not _has_usable_text_layer(page, words):
+            usable_text = _has_usable_text_layer(page, words)
+            lines = _group_lines(words) if usable_text else []
+            page_inputs.append((page, words, lines, usable_text))
+            if not usable_text:
+                continue
+            for line in lines:
+                if max(word["bottom"] for word in line) < page.height * 0.9:
+                    continue
+                signature = _line_signature(line)
+                position = round(min(word["top"] for word in line) / page.height, 2)
+                footer_occurrences.setdefault((signature, position), set()).add(page_number)
+        repeated_footer_locations = {
+            key for key, page_numbers in footer_occurrences.items() if len(page_numbers) >= 2
+        }
+
+        for page_number, (page, words, lines, usable_text) in enumerate(page_inputs, start=1):
+            if not usable_text:
                 needs_ocr_pages.append(page_number)
                 continue
             pages_with_words += 1
             if statement_period is None:
                 statement_period = _parse_statement_period(page.extract_text() or "")
-            lines = _group_lines(words)
 
             for line in lines:
                 line_text = " ".join(word["text"] for word in sorted(line, key=lambda word: word["x0"])).casefold()
@@ -202,29 +240,31 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                 continue
             anchors.sort(key=lambda pair: pair[0]["top"])
             row_edges = _row_y_edges([date_word for date_word, _source_word in anchors])
+            balance_line_bottoms = [
+                max(word["bottom"] for word in line)
+                for line in lines
+                if min(word["top"] for word in line) > anchors[-1][0]["top"]
+                and _is_balance_line(_line_signature(line))
+            ]
+            balance_line_bottom = max(balance_line_bottoms, default=None)
             ignored_word_ids = {
                 id(word)
                 for line in lines
                 if _is_nontransaction_decoration(line)
+                or _is_repeated_footer_line(line, page, repeated_footer_locations)
+                or _is_below_balance_line(line, columns, bounds, balance_line_bottom)
                 for word in line
             }
             final_anchor_top = anchors[-1][0]["top"]
-            table_line_spacing = _median(
-                right[0]["top"] - left[0]["top"]
-                for left, right in zip(anchors, anchors[1:])
+            trailing_text_ids, trailing_bottom, trailing_count = _classify_final_description_lines(
+                lines, columns, bounds, final_anchor_top, ignored_word_ids,
             )
-            body_description_left = _body_description_left(lines, anchors, columns, bounds)
-            attached_text_ids, unattached_text_ids, attached_bottom, unattached_count = _classify_final_description_lines(
-                lines, columns, bounds, final_anchor_top, body_description_left,
-                table_line_spacing, ignored_word_ids,
-            )
-            ignored_word_ids.update(unattached_text_ids)
-            unattached_text_line_count += unattached_count
-            if attached_bottom is not None:
-                row_edges[-1] = max(row_edges[-1], attached_bottom + 1)
+            trailing_text_line_count += trailing_count
+            if trailing_bottom is not None:
+                row_edges[-1] = max(row_edges[-1], trailing_bottom + 1)
             page_rows_data.append((
                 page_number, words, lines, columns, bounds, ambiguous, anchors,
-                row_edges, ignored_word_ids, bool(attached_text_ids),
+                row_edges, ignored_word_ids, trailing_text_ids,
             ))
             document_date_values.extend(date_word["text"] for date_word, _source_word in anchors)
             for index in range(len(anchors)):
@@ -253,7 +293,7 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
 
         date_first = _infer_day_first(document_date_values)
         amount_locale = _infer_amount_locale(document_amount_values)
-        for page_number, words, lines, columns, bounds, ambiguous, anchors, row_edges, ignored_word_ids, trailing_absorbed in page_rows_data:
+        for page_number, words, lines, columns, bounds, ambiguous, anchors, row_edges, ignored_word_ids, trailing_text_ids in page_rows_data:
             page_rows: list[tuple[Transaction, bool, bool]] = []
 
             for index, (date_word, source_word) in enumerate(anchors):
@@ -291,21 +331,29 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                         ]
                     warnings.append("Unanchored numeric content in a financial cell was withheld and flagged.")
 
-                trailing_description = index == len(anchors) - 1 and trailing_absorbed
+                trailing_description = index == len(anchors) - 1 and bool(trailing_text_ids)
 
                 normalized_date, date_uncertain, date_warning = _parse_date_word(
                     date_word["text"], day_first=date_first, statement_period=statement_period
                 )
                 if date_warning:
                     warnings.append(f"Page {page_number}: uncertain transaction date.")
-                description, text_order_uncertain = _logical_cell_text(cell_words.get("description", []))
+                description_words = [
+                    word for word in cell_words.get("description", [])
+                    if id(word) not in trailing_text_ids
+                ]
+                trailing_words = [
+                    word for word in cell_words.get("description", [])
+                    if id(word) in trailing_text_ids
+                ]
+                description, text_order_uncertain = _logical_cell_text(description_words)
+                trailing_text, trailing_order_uncertain = _logical_cell_text(trailing_words)
                 uncertainty_reasons: set[str] = set()
                 if unanchored_numeric_ids:
                     uncertainty_reasons.add("unanchored_numeric_cell")
                 if trailing_description:
-                    uncertainty_reasons.add("trailing_text")
-                    warnings.append("Final-row trailing text was retained and flagged for review.")
-                if text_order_uncertain:
+                    pass
+                if text_order_uncertain or trailing_order_uncertain:
                     uncertainty_reasons.add("text_order")
                     warnings.append("Uncertain Arabic text order; source text was preserved and the row flagged.")
                 if date_uncertain:
@@ -357,16 +405,18 @@ def extract_bank_statement(pdf_path: str | Path) -> ExtractionResult:
                     uncertainty_reasons=tuple(sorted(uncertainty_reasons)),
                     branch=_cell_text(cell_words.get("branch", [])) or None,
                     raw_amounts=raw_amounts,
+                    flagged_reasons=("trailing_text",) if trailing_description else (),
+                    trailing_text=trailing_text or None,
                 )
-                uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain or text_order_uncertain or bool(unanchored_numeric_ids)
+                uncertain = date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or value_date_uncertain or text_order_uncertain or trailing_order_uncertain or bool(unanchored_numeric_ids)
                 page_rows.append((transaction, ambiguous or date_uncertain or value_date_uncertain or debit_uncertain or credit_uncertain or amount_uncertain or balance_uncertain or text_order_uncertain or bool(unanchored_numeric_ids) or trailing_description, uncertain))
 
             for transaction, flagged, uncertain in page_rows:
                 transactions.append(transaction)
                 statuses.append(ReportRow(flagged=flagged, uncertain=uncertain))
 
-        if unattached_text_line_count:
-            warnings.append(f"unattached_text_lines:{unattached_text_line_count}")
+        if trailing_text_line_count:
+            warnings.append(f"trailing_text_lines:{trailing_text_line_count}")
 
         if pages_with_words == 0:
             return _needs_ocr_result(needs_ocr_pages)
@@ -522,43 +572,43 @@ def _is_nontransaction_decoration(line: Sequence[dict[str, Any]]) -> bool:
     )
 
 
-def _median(values):
-    ordered = sorted(values)
-    if not ordered:
-        return None
-    middle = len(ordered) // 2
-    if len(ordered) % 2:
-        return ordered[middle]
-    return (ordered[middle - 1] + ordered[middle]) / 2
+def _line_signature(line: Sequence[dict[str, Any]]) -> str:
+    text = " ".join(word["text"] for word in sorted(line, key=lambda word: word["x0"]))
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).casefold().strip())
 
 
-def _body_description_left(lines, anchors, columns, bounds):
-    starts = []
-    for date_word, _source_word in anchors:
-        for line in lines:
-            if not any(abs(word["top"] - date_word["top"]) <= 3 for word in line):
-                continue
-            description_words = [
-                word for word in line
-                if _field_for_x(word["x0"], columns, bounds) == "description"
-            ]
-            if description_words:
-                starts.append(min(word["x0"] for word in description_words))
-            break
-    return _median(starts)
+def _is_repeated_footer_line(line, page, repeated_locations) -> bool:
+    if not line or max(word["bottom"] for word in line) < page.height * 0.9:
+        return False
+    signature = _line_signature(line)
+    position = round(min(word["top"] for word in line) / page.height, 2)
+    return (signature, position) in repeated_locations
+
+
+def _is_balance_line(text: str) -> bool:
+    return (
+        _is_opening_balance_line(text)
+        or _is_closing_balance_line(text)
+        or _is_carried_forward_line(text)
+        or _is_brought_forward_line(text)
+    )
+
+
+def _is_below_balance_line(line, columns, bounds, balance_line_bottom) -> bool:
+    if balance_line_bottom is None or not line:
+        return False
+    if min(word["top"] for word in line) <= balance_line_bottom:
+        return False
+    return {_field_for_x(word["x0"], columns, bounds) for word in line} == {"description"}
 
 
 def _classify_final_description_lines(
-    lines, columns, bounds, anchor_top, body_description_left,
-    median_line_spacing, ignored_word_ids,
+    lines, columns, bounds, anchor_top, ignored_word_ids,
 ):
-    """Attach only geometrically aligned, close lines; exclude and count others."""
-    attached_ids: set[int] = set()
-    unattached_ids: set[int] = set()
-    attached_bottom = None
-    unattached_count = 0
-    previous_top = anchor_top
-    detached_seen = False
+    """Collect every unrecognized description-only line below the final row."""
+    trailing_ids: set[int] = set()
+    trailing_bottom = None
+    trailing_count = 0
     for line in sorted(lines, key=lambda value: value[0]["top"]):
         line_words = [word for word in line if id(word) not in ignored_word_ids]
         if not line_words:
@@ -569,23 +619,11 @@ def _classify_final_description_lines(
         fields = {_field_for_x(word["x0"], columns, bounds) for word in line_words}
         if fields != {"description"}:
             continue
-        line_left = min(word["x0"] for word in line_words)
-        gap = line_top - previous_top
-        aligned = (
-            body_description_left is not None
-            and abs(line_left - body_description_left) <= 1.0
-        )
-        close = median_line_spacing is not None and gap <= 1.5 * median_line_spacing
-        if not detached_seen and aligned and close:
-            attached_ids.update(id(word) for word in line_words)
-            previous_top = line_top
-            line_bottom = max(word["bottom"] for word in line_words)
-            attached_bottom = max(attached_bottom or line_bottom, line_bottom)
-        else:
-            detached_seen = True
-            unattached_ids.update(id(word) for word in line_words)
-            unattached_count += 1
-    return attached_ids, unattached_ids, attached_bottom, unattached_count
+        trailing_ids.update(id(word) for word in line_words)
+        line_bottom = max(word["bottom"] for word in line_words)
+        trailing_bottom = max(trailing_bottom or line_bottom, line_bottom)
+        trailing_count += 1
+    return trailing_ids, trailing_bottom, trailing_count
 
 
 def _unanchored_financial_word_ids(

@@ -1,0 +1,38 @@
+{
+  "status": "accepted",
+  "transactions": [
+    {
+      "date": "2026-02-01",
+      "description": "Credit alpha",
+      "debit": null,
+      "credit": "125.00",
+      "balance": "1125.00"
+    },
+    {
+      "date": "2026-02-02",
+      "description": "Debit beta",
+      "debit": "10.00",
+      "credit": null,
+      "balance": "1115.00"
+    },
+    {
+      "date": "2026-02-03",
+      "description": "Credit gamma",
+      "debit": null,
+      "credit": "50.00",
+      "balance": "1165.00"
+    },
+    {
+      "date": "2026-02-04",
+      "description": "Final debit entry",
+      "debit": "5.00",
+      "credit": null,
+      "balance": "1160.00",
+      "trailing_text": "Continuation note"
+    }
+  ],
+  "review_required": false,
+  "safe_rejection_statuses": [
+    "unsupported_document_type"
+  ]
+}

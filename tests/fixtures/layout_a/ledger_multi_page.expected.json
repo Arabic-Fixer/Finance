@@ -76,14 +76,13 @@
       "source_index": "6",
       "date_source": "19/10/2026",
       "date": "2026-10-19",
-      "reason": "Synthetic service charge with a long reference number 123456",
+      "reason": "Synthetic service charge reference 123456",
       "branch": "42",
       "value_date_source": "19/10/2026",
       "transaction_number": "TX90006",
       "amount_source": "5,67 D",
       "amount": "-5.67",
-      "direction": "D",
-      "wrapped": true
+      "direction": "D"
     },
     {
       "source_index": "7",

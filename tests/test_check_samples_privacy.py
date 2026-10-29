@@ -33,12 +33,9 @@ def test_sample_checker_removes_content_outputs_after_run(tmp_path, monkeypatch,
         opening_balance=None,
         closing_balance=None,
     )
-    monkeypatch.setattr(check_samples, "SAMPLES", sample_dir)
     monkeypatch.setattr(check_samples, "extract_bank_statement", lambda _path: result)
-    monkeypatch.setattr(check_samples, "detected_column_order", lambda _path: "synthetic")
-    monkeypatch.setattr(check_samples.tempfile, "tempdir", str(tmp_path))
 
-    check_samples.main()
+    check_samples.main([str(sample_dir)])
 
     assert not persistent_output.exists()
     assert not list(tmp_path.glob("ai-privacy-check-samples-*"))

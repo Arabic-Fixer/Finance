@@ -8,11 +8,11 @@ Run the suite from the repository root with:
 .venv/bin/python -m pytest -q
 ```
 
-Verified during this closeout: **145 passed, 0 failed**.
+Verified in the working tree during this closeout: **158 passed, 0 failed** using `.venv/bin/python -m pytest -q`. A second run in a clean worktree at the resulting code commit is required before this result is marked final.
 
 Run tests with `.venv/bin/python -m pytest` (or `.venv/bin/python -m pytest -q` for quiet output), not system `python3`.
 
-The sanitized real-sample checker completed successfully with extracted/flagged/uncertain counts of **138/0/0**, **101/0/0**, and **0/0/0** for its three inputs. It writes any content-bearing CSV only inside an automatically deleted system temporary directory. The sample files are not modified.
+Real-sample counts and row-hash comparisons are **UNVERIFIED** for this closeout. The checker now prints sanitized counts only and does not write CSV files. The product owner can run it against a private sample directory outside the repository.
 
 ## Document support
 
@@ -39,8 +39,14 @@ Money parsing, normalization, and balance arithmetic use `Decimal`; ambiguous ex
 - Locale conventions are inferred from the current document only. Ambiguous or malformed values are not silently guessed.
 - A balance equation can detect some extraction problems but cannot establish transaction completeness or correctness.
 - An unrecognized numeric value on an unanchored line inside a financial cell is withheld from monetary parsing and balance arithmetic, retained in `raw_amounts`, and its row is flagged and uncertain.
-- Detached trailing text below the final row is excluded from the description and reported with a content-free `unattached_text_lines:<count>` warning. It does not create a transaction.
-- Trailing text aligned with the body-description start and within 1.5 times the median table line spacing is appended to the final description and flagged with reason `trailing_text`; the row is not uncertain. This geometry cannot distinguish an aligned disclaimer from a legitimate wrapped description, so both are flagged and retained for review.
+- Description-only lines below the final transaction on every page are retained separately in the non-repr `Transaction.trailing_text` field, and that row is flagged with reason `trailing_text` (not uncertain for this reason alone). A content-free `trailing_text_lines:<count>` warning reports the number of retained lines. Downstream consumers must read `trailing_text` together with `description`.
+- Structural footer exclusions run before trailing-text capture: a line below a balance line is excluded, as is a matching text line repeated at the same normalized position on at least two pages.
+- Product-owner decision dated 2026-10-29: trailing-line capture applies to the final transaction on every page, after those structural footer exclusions.
+- Aligned and detached trailing text are not distinguished: both are retained in `trailing_text` and flagged. This avoids silently appending or dropping text, but callers must review the separate field.
 - Layouts with overlapping columns, rotated tables, or multiple side-by-side tables are not fully supported; shifted headerless maps and rotated tables are rejected, while an ambiguous side-by-side mapping may emit rows only with all emitted rows flagged and a warning.
 - A row with duplicate debit-mapped headers and no credit header is surfaced as an ambiguous column mapping and all emitted rows are flagged for review.
 - The flagged-versus-uncertain policy is documented above; flagged and uncertain counts remain separate and may overlap.
+
+## Trailing-text history (indices only)
+
+Previously recorded history identifies row 101 as silently changed by `e7a962d` and row 38 as a continuation line excluded by `a5393b5`. The current design retains below-row lines in `trailing_text`; hash verification against `e7a962d^` remains **UNVERIFIED** until the product owner runs the local comparison. Expected sanitized sample counts are **138/0/0**, **101/2/0**, and **0/0/0**; these are expectations, not verified results for this closeout.

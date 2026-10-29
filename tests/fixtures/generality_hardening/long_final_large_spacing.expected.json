@@ -24,10 +24,11 @@
     },
     {
       "date": "2026-02-04",
-      "description": "Final transaction description extends beyond one normal line and continues through a second continuation line before ending cleanly",
+      "description": "Final transaction",
       "debit": "5.00",
       "credit": null,
-      "balance": "1160.00"
+      "balance": "1160.00",
+      "trailing_text": "description extends beyond one normal line and continues through a second continuation line before ending cleanly"
     }
   ],
   "review_required": false,

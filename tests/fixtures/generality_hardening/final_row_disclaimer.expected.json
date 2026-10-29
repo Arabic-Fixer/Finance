@@ -27,7 +27,8 @@
       "description": "Final debit entry",
       "debit": "5.00",
       "credit": null,
-      "balance": "1160.00"
+      "balance": "1160.00",
+      "trailing_text": "Synthetic accounting notice"
     }
   ],
   "review_required": false,

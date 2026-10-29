@@ -1,12 +1,14 @@
 """Synthetic regressions for extraction layouts that can silently fail."""
 
 import json
+import pickle
+from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from core.extraction import extract_bank_statement
+from core.extraction import Transaction, extract_bank_statement
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "generality_hardening"
@@ -82,6 +84,9 @@ def test_synthetic_layout_is_correct_or_explicitly_reviewed(name):
         if name in {"long_final_compact", "long_final_large_spacing"}:
             assert result.report.rows[-1].flagged
             assert not result.report.rows[-1].uncertain
+            assert " ".join(filter(None, (result.transactions[-1].description, result.transactions[-1].trailing_text))) == " ".join(
+                filter(None, (expected["transactions"][-1]["description"], expected["transactions"][-1].get("trailing_text")))
+            )
     elif name == "rotated_table":
         assert result.status == "unsupported_document_type"
         assert result.transactions == []
@@ -119,17 +124,80 @@ def test_trailing_final_row_text_is_visible_and_flagged():
     result = extract_bank_statement(FIXTURES / "final_row_disclaimer.pdf")
     row = result.transactions[-1]
 
-    assert len(row.description) > len(expected["transactions"][-1]["description"])
+    # Previously: assert len(row.description) > len(expected["transactions"][-1]["description"])
+    # The approved trailing-text contract keeps below-row text in its own field.
+    assert " ".join(filter(None, (row.description, row.trailing_text))) == " ".join(
+        filter(None, (expected["transactions"][-1]["description"], expected["transactions"][-1].get("trailing_text")))
+    )
+    assert len(result.transactions) == len(expected["transactions"])
     assert result.report.rows[-1].flagged
     assert not result.report.rows[-1].uncertain
-    assert "trailing_text" in row.uncertainty_reasons
+    assert "trailing_text" in row.flagged_reasons
 
 
-def test_detached_final_text_is_excluded_and_counted_without_cell_content():
+def test_detached_final_text_is_retained_and_counted_without_cell_content(caplog):
     expected = load_expected("detached_final_text")
     result = extract_bank_statement(FIXTURES / "detached_final_text.pdf")
 
     assert result.status == "accepted"
     assert values_match(result.transactions, expected["transactions"])
-    assert not result.report.rows[-1].flagged
-    assert any("unattached_text_lines:1" in warning for warning in result.warnings)
+    # Previously: assert not result.report.rows[-1].flagged
+    # Below-row text is now retained and flagged under the approved contract.
+    assert result.report.rows[-1].flagged
+    assert "trailing_text" in result.transactions[-1].flagged_reasons
+    assert not result.report.rows[-1].uncertain
+    # Previously: assert any("unattached_text_lines:1" in warning for warning in result.warnings)
+    assert any("trailing_text_lines:1" in warning for warning in result.warnings)
+    assert result.transactions[-1].trailing_text
+    assert expected["transactions"][-1]["trailing_text"] not in " ".join(result.warnings)
+    assert expected["transactions"][-1]["trailing_text"] not in caplog.text
+
+
+@pytest.mark.parametrize("name", ["indented_continuation_12pt", "detached_footer_42pt"])
+def test_indented_and_far_final_lines_are_retained_separately(name):
+    expected = load_expected(name)
+    result = extract_bank_statement(FIXTURES / f"{name}.pdf")
+    row = result.transactions[-1]
+
+    assert len(result.transactions) == len(expected["transactions"])
+    assert values_match(result.transactions, expected["transactions"])
+    assert row.trailing_text
+    assert row.flagged_reasons == ("trailing_text",)
+    assert result.report.rows[-1].flagged
+    assert not result.report.rows[-1].uncertain
+
+
+@pytest.mark.parametrize(
+    ("name", "flagged_index"),
+    [("nonfinal_page_trailing_text", 1)],
+)
+def test_unrecognized_text_below_nonfinal_page_last_row_is_flagged(name, flagged_index):
+    expected = load_expected(name)
+    result = extract_bank_statement(FIXTURES / f"{name}.pdf")
+
+    assert len(result.transactions) == len(expected["transactions"])
+    assert result.report.rows[flagged_index].flagged
+    assert result.report.rows[flagged_index].uncertain is False
+    assert result.transactions[flagged_index].trailing_text
+    assert result.transactions[flagged_index].flagged_reasons == ("trailing_text",)
+    assert sum(row.flagged for row in result.report.rows) == 1
+
+
+def test_repeated_disclaimer_below_each_pages_last_row_is_excluded():
+    expected = load_expected("repeated_page_disclaimer")
+    result = extract_bank_statement(FIXTURES / "repeated_page_disclaimer.pdf")
+
+    assert len(result.transactions) == len(expected["transactions"])
+    assert values_match(result.transactions, expected["transactions"])
+    assert result.report.rows_flagged == 0
+    assert not any(warning.startswith("trailing_text_lines:") for warning in result.warnings)
+
+
+def test_trailing_text_is_hidden_from_repr_and_generic_serialization():
+    marker = "synthetic trailing marker"
+    row = Transaction(date="2026-01-01", description="synthetic description", trailing_text=marker)
+
+    assert marker not in repr(row)
+    assert marker not in repr(asdict(row))
+    with pytest.raises(TypeError, match="cannot be serialized generically"):
+        pickle.dumps(row)

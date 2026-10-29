@@ -101,6 +101,8 @@ def draw_standard(
     final_note: str | None = None,
     final_note_offset: float = 0,
     final_note_gap: float = 12,
+    note_pages: tuple[int, ...] | None = None,
+    note_at_bottom: bool = False,
     statement_balances: bool = False,
 ) -> list[dict]:
     path = ROOT / f"{name}.pdf"
@@ -132,10 +134,16 @@ def draw_standard(
                 line_spacing,
                 long_wrap=long_final and row["date"] == BASE_ROWS[-1]["date"],
             )
+            if long_final and row["date"] == BASE_ROWS[-1]["date"]:
+                row["_rendered_wrapped"] = True
             if numeric_footer_first and page_index == 0 and row_index == 0:
                 pdf.drawString(columns["debit"], y - 8, "17")
-            if final_note and page_index == pages - 1 and row_index == len(page_rows) - 1:
-                pdf.drawString(columns["description"] + final_note_offset, y - final_note_gap, final_note)
+            selected_note_pages = note_pages if note_pages is not None else (pages - 1,)
+            if final_note and page_index in selected_note_pages and row_index == len(page_rows) - 1:
+                note_y = 24 if note_at_bottom else y - final_note_gap
+                pdf.drawString(columns["description"] + final_note_offset, note_y, final_note)
+                if not note_at_bottom:
+                    row["trailing_text"] = final_note
             if decorations and row_index == len(page_rows) - 1:
                 footer_y = y - 11
                 pdf.setFont("Helvetica", max(6, font_size - 2))
@@ -215,12 +223,17 @@ def draw_duplicate_debit(name: str) -> list[dict]:
 
 
 def write_expected(name: str, rows: list[dict], *, review_required: bool = False) -> None:
+    expected_rows = []
+    for row in rows:
+        expected_row = {key: value for key, value in row.items() if key != "description_lines"}
+        if row.get("_rendered_wrapped"):
+            expected_row["description"] = row["description_lines"][0]
+            expected_row["trailing_text"] = " ".join(row["description_lines"][1:])
+        expected_row.pop("_rendered_wrapped", None)
+        expected_rows.append(expected_row)
     expected = {
         "status": "accepted",
-        "transactions": [
-            {key: value for key, value in row.items() if key != "description_lines"}
-            for row in rows
-        ],
+        "transactions": expected_rows,
         "review_required": review_required,
         "safe_rejection_statuses": ["unsupported_document_type"],
     }
@@ -251,6 +264,29 @@ def main() -> None:
             short_final_description="Final debit entry",
             final_note="Synthetic accounting notice",
             final_note_offset=14, final_note_gap=50,
+        ),
+        "indented_continuation_12pt": draw_standard(
+            "indented_continuation_12pt", row_spacing=10.8, long_final=False,
+            short_final_description="Final debit entry",
+            final_note="Continuation note",
+            final_note_offset=12, final_note_gap=17.4,
+        ),
+        "detached_footer_42pt": draw_standard(
+            "detached_footer_42pt", row_spacing=10.8, long_final=False,
+            short_final_description="Final debit entry",
+            final_note="Footer note",
+            final_note_offset=42, final_note_gap=21.6,
+        ),
+        "nonfinal_page_trailing_text": draw_standard(
+            "nonfinal_page_trailing_text", pages=2, long_final=False,
+            short_final_description="Final synthetic credit",
+            final_note="Synthetic note", note_pages=(0,),
+        ),
+        "repeated_page_disclaimer": draw_standard(
+            "repeated_page_disclaimer", pages=2, long_final=False,
+            short_final_description="Final synthetic credit",
+            final_note="Synthetic repeated disclaimer", note_pages=(0, 1),
+            note_at_bottom=True,
         ),
         "long_final_compact": draw_standard(
             "long_final_compact", font_size=7, margin=28, row_spacing=19, column_gap=3, line_spacing=9
