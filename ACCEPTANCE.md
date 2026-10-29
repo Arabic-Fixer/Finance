@@ -8,11 +8,24 @@ Run the suite from the repository root with:
 .venv/bin/python -m pytest -q
 ```
 
-Verified in the working tree during this closeout: **158 passed, 0 failed** using `.venv/bin/python -m pytest -q`. A second run in a clean worktree at the resulting code commit is required before this result is marked final.
+Verified in a clean worktree at code commit `249e569`: **158 passed, 0 failed** using `PYTHONPATH=/private/tmp/aipre-verify-249e569 /Users/amr/Documents/ChatGPT/Ai-Pre/.venv/bin/python -m pytest -q` from `/private/tmp/aipre-verify-249e569`.
 
 Run tests with `.venv/bin/python -m pytest` (or `.venv/bin/python -m pytest -q` for quiet output), not system `python3`.
 
-Real-sample counts and row-hash comparisons are **UNVERIFIED** for this closeout. The checker now prints sanitized counts only and does not write CSV files. The product owner can run it against a private sample directory outside the repository.
+Real-sample counts and row-hash comparisons are **UNVERIFIED** for this closeout. The checker now prints sanitized counts only and does not write CSV files. To verify locally, create detached worktrees for the new code and comparison base, then run:
+
+```sh
+git worktree add --detach /private/tmp/aipre-current 249e569
+git worktree add --detach /private/tmp/aipre-before 'e7a962d^'
+SAMPLES_DIR="$HOME/private-samples" PYTHONPATH=/private/tmp/aipre-current /Users/amr/Documents/ChatGPT/Ai-Pre/.venv/bin/python /private/tmp/aipre-current/scripts/check_samples.py
+SAMPLES_DIR="$HOME/private-samples" PYTHONPATH=/private/tmp/aipre-current /Users/amr/Documents/ChatGPT/Ai-Pre/.venv/bin/python /private/tmp/aipre-current/scripts/sample_row_hashes.py > /private/tmp/current-rows.raw
+SAMPLES_DIR="$HOME/private-samples" PYTHONPATH=/private/tmp/aipre-before /Users/amr/Documents/ChatGPT/Ai-Pre/.venv/bin/python /private/tmp/aipre-before/scripts/sample_row_hashes.py > /private/tmp/before-rows.raw
+tail -n +2 /private/tmp/current-rows.raw > /private/tmp/current-rows.hashes
+tail -n +2 /private/tmp/before-rows.raw > /private/tmp/before-rows.hashes
+diff -u /private/tmp/before-rows.hashes /private/tmp/current-rows.hashes
+```
+
+Expected count rows are **138/0/0**, **101/2/0**, and **0/0/0**. Expected hash comparison: row 38 matches, row 101 differs only because a formerly excluded line is preserved in `trailing_text`. These are expectations, not verified results. Remove the temporary worktrees afterwards with `git worktree remove`.
 
 ## Document support
 
@@ -50,3 +63,5 @@ Money parsing, normalization, and balance arithmetic use `Decimal`; ambiguous ex
 ## Trailing-text history (indices only)
 
 Previously recorded history identifies row 101 as silently changed by `e7a962d` and row 38 as a continuation line excluded by `a5393b5`. The current design retains below-row lines in `trailing_text`; hash verification against `e7a962d^` remains **UNVERIFIED** until the product owner runs the local comparison. Expected sanitized sample counts are **138/0/0**, **101/2/0**, and **0/0/0**; these are expectations, not verified results for this closeout.
+
+The product owner approved the wrapped-final-row assertion update effective 2026-10-28 and the detached-final-text assertion update effective 2026-10-29. No other committed assertion was changed.
